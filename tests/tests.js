@@ -2,7 +2,7 @@
 // Numbering follows CALCULATION_RULES.md "Minimum tests".
 
 import { computeOffer, matchTerm, resolveConvention, isValidInflation } from '../js/calc.js';
-import { evaluateDataset, freshness, netReturnOf, resolveSelection } from '../js/ranking.js';
+import { evaluateDataset, freshness, netReturnOf, resolveBankSelection, resolveSelection } from '../js/ranking.js';
 import { addDays, addMonthsClamp, diffDays, makeDate, parseISODate, resolveStartDate, toISO } from '../js/dates.js';
 import { formatMNT, formatPercentFromFraction, parseAmountInput, roundHalfAwayFromZero } from '../js/format.js';
 import { validateDataset } from '../js/data.js';
@@ -1556,6 +1556,71 @@ async function w6DataCheck() {
 }
 
 // ---------------------------------------------------------------- report
+
+// ---------------------------------------------------------------- Week 6 Step 7: I-05 selection
+// twoBankDataset at 22 сая: 12 сар → b №1 (15%), a №2 (14%); 3 сар → зөвхөн a; 1 сар → зөвхөн b (30 өдөр ≈).
+
+test('I05-1. Автомат сонголт: гараар сонгоогүй үед хугацаа/дүн солигдоход шинэ №1-ийг дагана', () => {
+  const ds = twoBankDataset();
+  let sel = resolveBankSelection({}, evaluateDataset(ds, inputs()).ranked);
+  eq(JSON.stringify(sel), JSON.stringify({ bankId: 'b', manual: false, dropped: null }), '12 сар → b');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs({ months: 3 })).ranked);
+  eq(sel.bankId, 'a', '3 сар → шинэ №1 a'); eq(sel.manual, false, 'автомат хэвээр'); eq(sel.dropped, null, 'мэдэгдэлгүй');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs()).ranked);
+  eq(sel.bankId, 'b', '12 сар руу буцахад дахин b (өмнөх автомат сонголт «наалдахгүй»)');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs({ principal: 5_000_000 })).ranked);
+  eq(sel.bankId, 'a', 'дүн 5 сая → b доод дүнгүй → a №1');
+});
+
+test('I05-2. Гараар сонголт: эрэмбэд байгаа бол хугацаа/дүн солигдсон ч хадгалагдана; эрэмбэ өөрчлөгдөхгүй', () => {
+  const ds = twoBankDataset();
+  const r12 = evaluateDataset(ds, inputs());
+  const order = r12.ranked.map((e) => e.bank.id).join(',');
+  let sel = resolveBankSelection({ bankId: 'a', manual: true }, r12.ranked);
+  eq(JSON.stringify(sel), JSON.stringify({ bankId: 'a', manual: true, dropped: null }), 'a (№2) хадгалагдана');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs({ months: 3 })).ranked);
+  eq(sel.bankId, 'a', '3 сар → a'); eq(sel.manual, true, 'гараар хэвээр');
+  const again = evaluateDataset(ds, inputs());
+  sel = resolveBankSelection(sel, again.ranked);
+  eq(sel.bankId, 'a', '12 сар руу буцахад №1 (b) болж солигдохгүй');
+  eq(again.ranked.map((e) => e.bank.id).join(','), order, 'эрэмбийн дараалал сонголтоос үл хамаарна');
+  eq(again.ranked[0].bank.id, 'b', '№1 b хэвээр');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs({ principal: 40_000_000 })).ranked);
+  eq(sel.bankId, 'a', 'дүн солигдсон ч a');
+});
+
+test('I05-3. D15(1): гараар сонгосон банк эрэмбээс гарвал №1 (эсвэл хоосон төлөв), автомат руу шилжиж, шалтгаан нэрлэгдэнэ', () => {
+  const ds = twoBankDataset();
+  let sel = resolveBankSelection({ bankId: 'b', manual: true }, evaluateDataset(ds, inputs()).ranked);
+  eq(sel.bankId, 'b', 'b гараар');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs({ months: 3 })).ranked);
+  eq(JSON.stringify(sel), JSON.stringify({ bankId: 'a', manual: false, dropped: 'b' }), '3 сар → b эрэмбэд алга → a, dropped b');
+  sel = resolveBankSelection(sel, evaluateDataset(ds, inputs()).ranked);
+  eq(JSON.stringify(sel), JSON.stringify({ bankId: 'b', manual: false, dropped: null }), 'дараа нь автомат: №1');
+  const none = resolveBankSelection({ bankId: 'a', manual: true }, []);
+  eq(JSON.stringify(none), JSON.stringify({ bankId: null, manual: false, dropped: 'a' }), 'санал алга → хоосон төлөв');
+  eq(resolveBankSelection({ bankId: null, manual: true }, evaluateDataset(ds, inputs()).ranked).bankId, 'b', 'id-гүй гараар → №1');
+});
+
+test('I05-4. DOM: гараар сонгосон банкны тууз, «№1 банкийг харуулах», эрэмбээс гарсан банкны мэдэгдэл', () => {
+  const ds = twoBankDataset();
+  const r = evaluateDataset(ds, inputs());
+  const box = document.createElement('section');
+  let clicked = 0;
+  renderFeatured(box, r.ranked[1], { inflationEnabled: false, principalValid: true }, { onFollowTop: () => { clicked += 1; } });
+  ok(box.querySelector('.feat-ribbon--selected')?.textContent.includes('эрэмбэ №2'), 'сонгосон тууз №2');
+  const btn = box.querySelector('.feat-follow-top');
+  ok(btn && btn.tagName === 'BUTTON' && btn.type === 'button', '№1 руу буцах товч');
+  btn.click(); eq(clicked, 1, 'товч дуудагдана');
+  eq(box.querySelector('.feat-notice'), null, 'мэдэгдэлгүй');
+  renderFeatured(box, r.ranked[0], { inflationEnabled: false, principalValid: true }, { droppedBankName: 'Банк <b>' });
+  const n = box.querySelector('.feat-notice');
+  ok(n && n.textContent.includes('«Банк <b>»') && n.querySelector('b') === null, 'мэдэгдэл, нэр текстээр (escape)');
+  eq(n.getAttribute('role'), 'status', 'role=status');
+  eq(box.querySelector('.feat-follow-top'), null, '№1 үед товчгүй');
+  renderFeatured(box, r.ranked[0], { inflationEnabled: false, principalValid: true });
+  eq(box.querySelector('.feat-notice'), null, 'анхдагч дуудалтад мэдэгдэлгүй');
+});
 
 function report() {
   const passed = results.filter((r) => r.ok).length;

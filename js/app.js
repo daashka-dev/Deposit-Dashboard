@@ -13,7 +13,7 @@ import {
 } from './sheets.js';
 import { buildResearchDataset } from './sheetsdataset.js';
 import { BENCHMARK, benchmarkRows, benchmarkSummary } from './benchmark.js';
-import { evaluateDataset, resolveSelection } from './ranking.js';
+import { evaluateDataset, resolveBankSelection } from './ranking.js';
 import {
   el, renderDemoBanner, renderFeatured, renderFooterMeta, renderHeader, renderMethodology, renderNonRanked, renderRanking,
   renderTermCompare,
@@ -62,6 +62,8 @@ const state = {
   inflationEnabled: false, // separate UI state (default off); never stored as 0%
   startDateISO: todayISO(),
   selectedBankId: null,
+  selectionManual: false, // I-05: true only after the user clicks a ranked bank
+  droppedBankId: null, // I-05: manual pick that left the ranking (D15 notice)
   curveBankIds: null, // null = default (top 5 of the current ranking); array once the user toggles
   barsAll: false, // net-income bar chart: top 5 (default) or every ranked bank
 };
@@ -84,11 +86,20 @@ function render() {
     today,
   };
   const result = evaluateDataset(state.dataset, inputs);
-  state.selectedBankId = resolveSelection(state.selectedBankId, result.ranked);
+  const sel = resolveBankSelection({ bankId: state.selectedBankId, manual: state.selectionManual }, result.ranked);
+  state.selectedBankId = sel.bankId;
+  state.selectionManual = sel.manual;
+  if (sel.dropped) state.droppedBankId = sel.dropped;
+  if (state.droppedBankId && result.ranked.some((e) => e.bank.id === state.droppedBankId)) state.droppedBankId = null;
   const selected = result.ranked.find((e) => e.bank.id === state.selectedBankId) ?? null;
+  const dropped = state.droppedBankId
+    && (result.nonRanked.find((n) => n.bank.id === state.droppedBankId)?.bank
+      ?? state.dataset.banks.find((b) => b.id === state.droppedBankId));
 
   const select = (bankId, { focus = true } = {}) => {
     state.selectedBankId = bankId;
+    state.selectionManual = true;
+    state.droppedBankId = null;
     render();
     if (focus) $('featured').focus({ preventScroll: false });
   };
@@ -103,7 +114,11 @@ function render() {
   $('bars-demo').classList.toggle('badge--teal', result.mode === 'research');
   $('nonranked-count').textContent = `(${result.nonRanked.length})`;
 
-  renderFeatured($('featured'), selected, state);
+  renderFeatured($('featured'), selected, state, {
+    droppedBankName: dropped?.name ?? null,
+    onFollowTop: state.selectionManual && selected && selected.rank !== 1
+      ? () => { state.selectionManual = false; render(); } : null,
+  });
   // Phase 4A: the export uses exactly this evaluated result (what is on screen).
   const exportRanking = () => downloadCSV(
     csvFileName('ranking', { mode: result.mode, months: inputs.months, today }),

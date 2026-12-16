@@ -219,7 +219,7 @@ function assumptionLabels(entry) {
  * Cash flows (D6), assumptions, dates and the official source are kept in the
  * collapsed «Нөхцөл ба эх сурвалж» section.
  */
-export function renderFeatured(container, entry, state) {
+export function renderFeatured(container, entry, state, { droppedBankName = null, onFollowTop = null } = {}) {
   if (!entry) {
     container.replaceChildren(
       el('h2', { id: 'featured-title', class: 'panel__title', text: 'Сонгосон банк' }),
@@ -299,9 +299,13 @@ export function renderFeatured(container, entry, state) {
   container.replaceChildren(
     el('div', { class: `feat-hero${showInflation ? ' feat-hero--infl' : ''}` },
       el('div', { class: 'feat-main' },
-        isTop
-          ? el('p', { class: 'feat-ribbon' }, icon('trophy', 'feat-ribbon__icon'), '№1 Хамгийн ашигтай банк')
-          : el('p', { class: 'feat-ribbon feat-ribbon--selected' }, `Сонгосон банк · эрэмбэ №${entry.rank}`),
+        droppedBankName && el('p', { class: 'feat-notice', role: 'status' },
+          `Таны сонгосон «${droppedBankName}» энэ хугацаа/дүнд эрэмбэд орохгүй тул эрэмбийн №1 банкийг харуулж байна. Шалтгааныг «Эрэмбэд ороогүй банкууд» хэсгээс харна уу.`),
+        el('div', { class: 'feat-ribbon-row' },
+          isTop
+            ? el('p', { class: 'feat-ribbon' }, icon('trophy', 'feat-ribbon__icon'), '№1 Хамгийн ашигтай банк')
+            : el('p', { class: 'feat-ribbon feat-ribbon--selected' }, `Таны сонгосон банк · эрэмбэ №${entry.rank}`),
+          onFollowTop && el('button', { type: 'button', class: 'feat-follow-top', onclick: onFollowTop }, '№1 банкийг харуулах')),
         bankName(entry.bank, 40, el('div', { class: 'feat-name' },
           el('h2', { id: 'featured-title', class: 'featured__bank', text: entry.bank.name }),
           el('p', { class: 'featured__product', text: `${entry.product.name} · ${channelText(entry.product.channel)} · ${termText}` }))),

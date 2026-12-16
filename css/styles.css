@@ -661,6 +661,11 @@ body { background-image: none; font-size: 14px; }
   color: #052E25; background: var(--positive); box-shadow: none; font-size: 13px; padding: 4px 12px 4px 10px;
 }
 .feat-ribbon--selected { color: var(--teal); background: rgb(45 212 191 / 0.08); border: 1px solid rgb(45 212 191 / 0.45); }
+/* I-05: manual-pick notice and «back to #1» link. */
+.feat-ribbon-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.feat-follow-top { background: none; border: 0; padding: 4px 0; color: var(--teal); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; min-height: 32px; }
+.feat-follow-top:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 4px; }
+.feat-notice { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: #FDE68A; background: rgb(251 191 36 / 0.08); border: 1px solid rgb(251 191 36 / 0.35); }
 .featured__bank { font-size: clamp(22px, 1.9vw, 26px); }
 .featured__product { font-size: 13px; color: var(--muted); }
 .featured .bank-logo--40 { width: 44px; height: 44px; border-radius: 10px; }

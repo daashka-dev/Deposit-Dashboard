@@ -197,3 +197,17 @@ export function resolveSelection(selectedBankId, ranked) {
   if (selectedBankId && ranked.some((e) => e.bank.id === selectedBankId)) return selectedBankId;
   return ranked[0]?.bank.id ?? null;
 }
+
+/**
+ * I-05: automatic vs manual selection. Without a manual pick the card follows the current #1;
+ * a manual pick (click on a ranked bank) is kept across term/amount changes while it stays
+ * ranked. If it drops out, D15(1) applies: the current #1 (or the empty state) is shown, the
+ * selection returns to automatic and `dropped` names the bank so the UI can explain why.
+ * Never changes the ranking itself.
+ */
+export function resolveBankSelection({ bankId = null, manual = false } = {}, ranked) {
+  const top = ranked[0]?.bank.id ?? null;
+  if (!manual || !bankId) return { bankId: top, manual: false, dropped: null };
+  if (ranked.some((e) => e.bank.id === bankId)) return { bankId, manual: true, dropped: null };
+  return { bankId: top, manual: false, dropped: bankId };
+}
