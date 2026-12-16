@@ -208,6 +208,8 @@ a:hover { color: var(--positive); }
 .range:focus-visible { outline: none; }
 .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--teal); }
 .range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--teal); }
+/* I-02: no valid amount — the thumb sits at the minimum and the slider is dimmed. */
+.range--invalid { opacity: 0.45; }
 .range-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); position: relative; }
 .range-ends__zero { position: absolute; top: 0; transform: translateX(-50%); }
 

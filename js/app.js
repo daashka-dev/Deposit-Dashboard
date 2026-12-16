@@ -186,6 +186,15 @@ function setupAmount() {
     $('amount-error').textContent = msg ?? '';
     input.setAttribute('aria-invalid', msg ? 'true' : 'false');
   };
+  // I-02: with no valid amount the thumb must not keep showing the last valid value.
+  // It drops to the minimum and is dimmed; dragging it still enters a valid amount.
+  const syncSliderState = () => {
+    if (!state.principalValid) slider.value = String(AMOUNT_SLIDER.min);
+    slider.classList.toggle('range--invalid', !state.principalValid);
+    if (state.principalValid) slider.removeAttribute('aria-valuetext');
+    else slider.setAttribute('aria-valuetext', 'Дүн оруулаагүй эсвэл буруу');
+    syncRangeFill(slider);
+  };
 
   input.value = formatMNT(state.principal).replace(' ₮', '');
   slider.value = String(Math.min(state.principal, AMOUNT_SLIDER.max));
@@ -203,6 +212,7 @@ function setupAmount() {
       showError(value > 0 ? null : 'Дүн 0-ээс их байх ёстой.');
       slider.value = String(Math.min(value, AMOUNT_SLIDER.max)); // thumb caps; typed value kept
     }
+    syncSliderState();
     syncHint();
     render();
   });
@@ -219,6 +229,7 @@ function setupAmount() {
     state.principalValid = state.principal > 0;
     input.value = formatMNT(state.principal).replace(' ₮', '');
     showError(state.principalValid ? null : 'Дүн 0-ээс их байх ёстой.');
+    syncSliderState();
     syncHint();
     render();
   });
