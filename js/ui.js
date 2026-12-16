@@ -729,6 +729,29 @@ export function renderMethodology(container, dataset) {
   );
 }
 
+/**
+ * I-03: always-visible page footer — rate check date and data source next to the static
+ * academic disclaimer in index.html. The 12 official bank links stay in «Аргачлал ба эх
+ * сурвалж»; the footer only points there instead of repeating them.
+ */
+export function renderFooterMeta(container, dataset) {
+  if (!container) return;
+  const snapshot = parseObservedDate(dataset.snapshot_at);
+  const research = dataset.research;
+  const source = research?.source === 'live'
+    ? safeLink(research.url, 'Google Sheets — судалгааны хүснэгт (clean)')
+    : el('span', { text: research ? 'Локал нөөц файл data/clean/rates_clean.csv (fallback)' : 'data/deposits.json' });
+  const methodLink = el('a', {
+    href: '#methodology-acc',
+    onclick: () => { const acc = document.getElementById('methodology-acc'); if (acc) acc.open = true; },
+  }, 'Аргачлал ба эх сурвалж');
+  container.replaceChildren(
+    el('span', {}, 'Хүү шалгасан огноо: ', el('strong', { text: snapshot ? formatDateMN(snapshot) : 'тодорхойгүй' })),
+    el('span', {}, 'Хүүгийн өгөгдөл: ', source),
+    el('span', {}, 'Банкуудын албан холбоос: ', methodLink),
+  );
+}
+
 // ---------------------------------------------------------------- data quality (D18)
 
 const QSTATUS = {

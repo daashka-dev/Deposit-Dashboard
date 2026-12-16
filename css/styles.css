@@ -605,6 +605,13 @@ table.matrix { min-width: 0; width: max-content; font-size: 13px; }
 .method-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .method-list strong { color: var(--text); font-weight: 600; }
 .disclaimer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 14px; }
+/* I-03: always-visible footer — academic disclaimer, rate check date, data source. */
+.site-footer { display: grid; gap: 6px; padding: 14px 4px 22px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.site-footer__disclaimer { margin: 0; }
+.site-footer__disclaimer strong { color: var(--warn); font-weight: 600; }
+.site-footer__meta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.site-footer__meta strong { color: var(--text); font-weight: 600; }
+.site-footer a { color: var(--teal); }
 
 /* ================================================================ UI redesign 2026-11-24
    Calmer dark finance: flat cards, thin borders, no heavy glow. Overrides earlier rules. */

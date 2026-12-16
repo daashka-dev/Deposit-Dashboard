@@ -15,7 +15,7 @@ import { buildResearchDataset } from './sheetsdataset.js';
 import { BENCHMARK, benchmarkRows, benchmarkSummary } from './benchmark.js';
 import { evaluateDataset, resolveSelection } from './ranking.js';
 import {
-  el, renderDemoBanner, renderFeatured, renderHeader, renderMethodology, renderNonRanked, renderRanking,
+  el, renderDemoBanner, renderFeatured, renderFooterMeta, renderHeader, renderMethodology, renderNonRanked, renderRanking,
   renderTermCompare,
 } from './ui.js';
 import { TERM_COMPARE_HEADERS, termCompareRows, termComparison } from './termcompare.js';
@@ -430,6 +430,7 @@ async function init() {
     renderHeader($('header-meta'), dataset);
     renderDemoBanner($('demo-banner'), dataset);
     renderMethodology($('methodology'), dataset);
+    renderFooterMeta($('site-footer-meta'), dataset);
     // Week 5 final UI: the data-quality panel is no longer shown; its checks still run (console,
     // window.__DASHBOARD_DATA__.quality) and renderQuality() stays available in ui.js.
     void quality;
