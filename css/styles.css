@@ -360,6 +360,10 @@ a:hover { color: var(--positive); }
 .feat-details .metric--hero .metric__value { font-size: 26px; }
 .feat-details .metric--hero { grid-column: 1 / -1; }
 .feat-details .flow__row { padding: 9px 14px; }
+/* I-01 (2026-12-17): grid items default to min-width:auto, so the nowrap values in
+   «Нөхцөл ба эх сурвалж» pushed the opened details wider than the card on phones. */
+.feat-more, .feat-more__body, .feat-details, .feat-details > * { min-width: 0; }
+.feat-more__body { grid-template-columns: minmax(0, 1fr); }
 
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .metric {
@@ -805,6 +809,10 @@ body { background-image: none; font-size: 14px; }
   .acc__body { padding: 0 14px 14px; }
   .kpis { grid-template-columns: 1fr; }
   .kpi + .kpi { border-left: 0; border-top: 1px solid var(--border); }
+  /* I-01: labels take the free width and wrap; values stay on one line when they
+     fit (money amounts) and wrap only when longer than the row (product names). */
+  .flow__row dt { flex: 1 1 0; min-width: 0; }
+  .flow__row dd { flex: 0 1 auto; min-width: 0; max-width: 62%; white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* ---------------------------------------------------------------- density (fit 1920×1080, 2026-11-24) */
