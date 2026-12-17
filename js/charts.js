@@ -7,6 +7,7 @@ import { formatMNT, formatPercent } from './format.js';
 import { MATCH_TEXT, POINT_STYLE } from './chartdata.js';
 import { el } from './ui.js';
 import { bankLogo } from './banklogos.js';
+import { NET_TIE_TOLERANCE } from './termcompare.js';
 
 const instances = new Map();
 
@@ -435,6 +436,152 @@ export function renderRealCharts(container, model, { enabled, startText }) {
     let card = grid.querySelector(`.rs-card[data-months="${row.months}"]`);
     if (!card) { card = realCard(row.months); grid.append(card); }
     updateRealCard(card, row, colours);
+  });
+}
+
+// ---------------------------------------------------------------- 1c. net income by term (Week 7)
+
+const NET_MIN_COLOUR = '#FB923C';
+const netColourClass = (tier) => `is-${tier}`;
+
+/** max / min / mid tier per bank; banks with equal net income share a tier (max wins if all equal). */
+export function netTiers(entries) {
+  if (entries.length === 0) return [];
+  const nets = entries.map((e) => e.net);
+  const max = Math.max(...nets);
+  const min = Math.min(...nets);
+  return entries.map((e) => (Math.abs(e.net - max) < NET_TIE_TOLERANCE ? 'max'
+    : Math.abs(e.net - min) < NET_TIE_TOLERANCE ? 'min' : 'mid'));
+}
+
+function netCard(months) {
+  return el('div', { class: 'rs-card nc-card', 'data-months': String(months) },
+    el('h3', { class: 'rs-term', text: `${months} сар` }),
+    el('p', { class: 'rs-counts' }),
+    el('div', { class: 'rg' },
+      el('div', { class: 'rg-names' }),
+      el('div', { class: 'rg-plot' }, el('canvas', { role: 'img' })),
+      el('div', { class: 'rg-vals' })),
+    el('p', { class: 'rs-empty', text: 'Харьцуулах санал байхгүй — энэ хугацаанд эрэмбэд орох шаардлага хангасан хүү алга.' }));
+}
+
+function updateNetCard(card, row, colours, selected) {
+  const key = `net-${row.months}`;
+  card.classList.toggle('is-selected', selected);
+  const counts = card.querySelector('.rs-counts');
+  const grid = card.querySelector('.rg');
+  const empty = card.querySelector('.rs-empty');
+  if (row.empty) {
+    destroy(key);
+    counts.textContent = `Хамрагдсан: 0/${row.totalBanks} банк`;
+    grid.hidden = true;
+    empty.hidden = false;
+    return;
+  }
+  counts.textContent = `Хамрагдсан: ${row.covered}/${row.totalBanks} банк${selected ? ' · сонгосон хугацаа' : ''}`;
+  grid.hidden = false;
+  empty.hidden = true;
+
+  const items = row.netEntries;
+  const tiers = netTiers(items);
+  card.querySelector('.rg-names').replaceChildren(...items.map((it) => el('div', { class: 'rg-name', title: it.bank.name },
+    bankLogo(it.bank, { size: 20 }), el('span', { class: 'rg-name__text', text: shortBankName(it.bank.name) }))));
+  card.querySelector('.rg-vals').replaceChildren(...items.map((it, i) => el('div', {
+    class: `rg-val nc-val ${netColourClass(tiers[i])}`, text: formatMNT(it.net),
+  })));
+  const plot = card.querySelector('.rg-plot');
+  plot.style.height = `${items.length * REAL_ROW_PX + REAL_AXIS_PX}px`;
+  const canvas = plot.querySelector('canvas');
+  const values = items.map((it) => it.net);
+  // realAxis() always includes 0; all net incomes are ≥ 0, so the axis starts at 0.
+  const axisFor = (width) => realAxis(values, width < REAL_NARROW_PX ? 1 : 4);
+  const axis = axisFor(plot.clientWidth);
+  const fill = tiers.map((t) => colours[t]);
+
+  upsert(key, canvas, {
+    type: 'bar',
+    data: {
+      labels: items.map((it) => it.bank.name),
+      datasets: [{
+        label: 'Цэвэр орлого (₮)',
+        data: values,
+        backgroundColor: fill,
+        hoverBackgroundColor: fill,
+        borderWidth: 0,
+        borderRadius: 3,
+        borderSkipped: 'start',
+        barThickness: REAL_BAR_PX,
+      }],
+    },
+    options: {
+      indexAxis: 'y',
+      animation: false,
+      layout: { padding: { top: 0, bottom: 0, left: 0, right: 2 } },
+      onResize: (chart, size) => {
+        const next = axisFor(size.width);
+        const x = chart.options.scales.x;
+        if (x.min === next.min && x.max === next.max && x.ticks.stepSize === next.step) return;
+        Object.assign(x, { min: next.min, max: next.max });
+        x.ticks.stepSize = next.step;
+        chart.update('none');
+      },
+      scales: {
+        x: {
+          min: axis.min,
+          max: axis.max,
+          title: { display: true, text: 'Цэвэр орлого (₮)', font: { size: 11, weight: '600' }, padding: { top: 2, bottom: 0 } },
+          ticks: { stepSize: axis.step, maxRotation: 0, autoSkip: true, align: 'inner', padding: 4, font: { size: 11 }, callback: (v) => compactMNT(v) },
+          grid: { drawTicks: false, color: (c) => (c.tick.value === 0 ? 'transparent' : 'rgba(148, 163, 184, 0.1)') },
+          border: { display: false },
+          afterFit: (scale) => { scale.height = REAL_AXIS_PX; },
+        },
+        y: { display: false, grid: { display: false } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (c) => items[c[0].dataIndex].bank.name,
+            label: (c) => `Цэвэр орлого: ${formatMNT(items[c.dataIndex].net)}`,
+            afterLabel: (c) => ({ max: 'Хамгийн өндөр', min: 'Хамгийн бага' }[tiers[c.dataIndex]] ?? null),
+          },
+        },
+      },
+    },
+    plugins: [zeroLinePlugin],
+  });
+  canvas.setAttribute('aria-label', `${row.months} сарын татварын дараах цэвэр орлого (₮), ихээс бага руу: ${items
+    .map((it) => `${it.bank.name} ${formatMNT(it.net)}`).join('; ')}.`);
+}
+
+/**
+ * Week 7: four horizontal bar charts (3/6/12/24 сар) of every covered bank's net
+ * income after tax, highest first, in the Week 5 real-return chart style. The
+ * Chart.js instances are reused on updates (principal, start date, inflation).
+ */
+export function renderNetTermCharts(container, model, { selectedMonths } = {}) {
+  if (!container) return;
+  if (!chartsAvailable()) {
+    model.rows.forEach((r) => destroy(`net-${r.months}`));
+    container.replaceChildren(el('div', { class: 'empty-state' }, el('strong', { text: 'График ачаалагдсангүй' }), NOT_AVAILABLE_TEXT));
+    return;
+  }
+  applyDefaults();
+  const colours = { max: token('--teal', '#2DD4BF'), min: NET_MIN_COLOUR, mid: token('--blue', '#60A5FA') };
+  let grid = container.querySelector('.nc-grid');
+  if (!grid) {
+    grid = el('div', { class: 'rs-grid nc-grid' });
+    container.replaceChildren(grid,
+      el('p', { class: 'rs-legend nc-legend' },
+        el('span', { class: 'nc-legend__item' }, el('span', { class: 'rs-key nc-key--max' }), 'хамгийн өндөр'),
+        el('span', { class: 'nc-legend__item' }, el('span', { class: 'rs-key nc-key--mid' }), 'бусад'),
+        el('span', { class: 'nc-legend__item' }, el('span', { class: 'rs-key nc-key--min' }), 'хамгийн бага'),
+        el('span', { text: '· тэнцүү орлоготой банкууд ижил өнгөтэй' })));
+  }
+  model.rows.forEach((row) => {
+    let card = grid.querySelector(`.nc-card[data-months="${row.months}"]`);
+    if (!card) { card = netCard(row.months); grid.append(card); }
+    updateNetCard(card, row, colours, row.months === selectedMonths);
   });
 }
 

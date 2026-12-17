@@ -60,10 +60,17 @@ export function compareTerm(dataset, inputs, months) {
   const real = { positive: 0, zero: 0, negative: 0 };
   realEntries.forEach((r) => { if (r.cls) real[r.cls] += 1; });
 
+  // Week 7 chart: every covered bank's net income (engine value, no new maths),
+  // highest first; stable sort keeps the engine ranking order for ties.
+  const netEntries = ranked
+    .map((e) => ({ bank: e.bank, net: e.offer.totalNetInterest }))
+    .sort((a, b) => b.net - a.net);
+
   const methods = [...new Set(ranked.map((e) => METHOD_TEXT[e.offer.convention] ?? e.offer.convention))];
   return {
     ...base,
     empty: false,
+    netEntries,
     max: { net: maxNet, banks: pick(maxNet) },
     min: { net: minNet, banks: pick(minNet) },
     diff: maxNet - minNet,

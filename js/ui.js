@@ -419,17 +419,29 @@ export function renderTermCompare(container, model, { selectedMonths, startText,
         r.diffPercent != null && el('span', { class: 'tc-count', text: `${formatPercent(r.diffPercent)} (MIN-ээс)` })));
   });
 
-  container.replaceChildren(head, sub,
-    el('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'term-compare-title' },
+  // Week 7: the four net-income charts (filled by charts.js renderNetTermCharts)
+  // keep their node across re-renders so the Chart.js instances are reused.
+  const charts = container.querySelector('.tc-charts') ?? el('div', { class: 'tc-charts' });
+  const table = el('details', {
+    class: 'tc-details', open: termTableOpen || null,
+    ontoggle: (e) => { termTableOpen = e.currentTarget.open; },
+  },
+    el('summary', { class: 'tc-details__summary' }, 'Нэгдсэн хүснэгт — хамгийн өндөр, хамгийн бага орлого ба зөрүү'),
+    el('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Хадгаламжийн хугацааны нэгдсэн хүснэгт' },
       el('table', { class: 'term-table' },
         el('thead', {}, el('tr', {},
           el('th', { scope: 'col', text: 'Хугацаа' }),
           el('th', { scope: 'col', text: 'Хамгийн өндөр цэвэр орлого' }),
           el('th', { scope: 'col', text: 'Хамгийн бага цэвэр орлого' }),
           el('th', { scope: 'col', text: 'Зөрүү' }))),
-        el('tbody', {}, rows))),
-    el('p', { class: 'tc-note', text: 'Цэвэр орлого = 10%-ийн татварын дараах хүүгийн орлого. Зөрүү = хамгийн өндөр − хамгийн бага. Тэнцүү орлоготой банкуудыг бүгдийг харуулна. Эрэмбэд ороогүй банк (хүү зарлаагүй, нийлмэл хүү, тусгай нөхцөл) хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
+        el('tbody', {}, rows))));
+
+  container.replaceChildren(head, sub, charts, table,
+    el('p', { class: 'tc-note', text: 'Цэвэр орлого = 10%-ийн татварын дараах хүүгийн орлого (хугацааны нийт). Банкуудыг цэвэр орлогоор буурах дарааллаар; тэнхлэг 0-ээс эхэлнэ. Зөрүү = хамгийн өндөр − хамгийн бага. Тэнцүү орлоготой банкуудыг бүгдийг харуулна. Эрэмбэд ороогүй банк (хүү зарлаагүй, нийлмэл хүү, тусгай нөхцөл) хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
 }
+
+/** Open/closed state of the term-comparison table, kept across re-renders (collapsed by default). */
+let termTableOpen = false;
 
 // ---------------------------------------------------------------- ranking
 

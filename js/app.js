@@ -23,7 +23,7 @@ import {
   defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareTermCurve,
 } from './chartdata.js';
 import {
-  renderGrowthChart, renderRankingChart, renderRealCharts, renderTermCurve, resizeChart, showError, showLoading,
+  renderGrowthChart, renderNetTermCharts, renderRankingChart, renderRealCharts, renderTermCurve, resizeChart, showError, showLoading,
 } from './charts.js';
 import { csvFileName, downloadCSV, rankingCSV, toCSV } from './csvexport.js';
 
@@ -178,6 +178,7 @@ function render() {
     toCSV(TERM_COMPARE_HEADERS, termCompareRows(compare, { inflationEnabled: state.inflationEnabled, startISO: toISO(start) })),
   );
   renderTermCompare($('term-compare'), compare, { selectedMonths: state.months, startText, onExport: exportCompare });
+  renderNetTermCharts($('term-compare').querySelector('.tc-charts'), compare, { selectedMonths: state.months });
   renderRealCharts($('real-summary'), compare, { enabled: state.inflationEnabled, startText });
 }
 

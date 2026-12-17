@@ -1018,3 +1018,30 @@ table.term-table { min-width: 640px; table-layout: fixed; }
   .rg-name { max-width: 92px; font-size: 12px; }
   .rg-val { font-size: 11.5px; }
 }
+
+/* ---- Week 7: net income by term — four horizontal bar charts (Week 5 real-return style) */
+.tc-charts { display: grid; gap: 8px; min-width: 0; }
+.nc-card.is-selected { border-color: rgb(45 212 191 / 0.6); box-shadow: inset 3px 0 0 var(--teal); }
+.rg-val.is-max { color: var(--teal); }
+.rg-val.is-mid { color: var(--blue); }
+.rg-val.is-min { color: #FB923C; }
+.nc-key--max { background: var(--teal); }
+.nc-key--mid { background: var(--blue); }
+.nc-key--min { background: #FB923C; }
+.tc-details { border: 1px solid var(--border); border-radius: var(--radius-sm); min-width: 0; }
+.tc-details > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 8px 14px; font-weight: 700; font-size: 14px; color: var(--teal); border-radius: var(--radius-sm);
+}
+.tc-details > summary::-webkit-details-marker { display: none; }
+.tc-details > summary::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform .15s;
+}
+.tc-details[open] > summary::before { transform: rotate(45deg); }
+.tc-details > summary:hover { color: var(--positive); }
+.tc-details > summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.tc-details > .table-wrap { border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+.nc-legend { gap: 4px 12px; }
+.nc-legend__item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.nc-legend .rs-key { margin-left: 0; }
