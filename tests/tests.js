@@ -2,13 +2,14 @@
 // Numbering follows CALCULATION_RULES.md "Minimum tests".
 
 import { computeOffer, matchTerm, resolveConvention, isValidInflation } from '../js/calc.js';
+import { TERM_CHIPS } from '../js/config.js';
 import { evaluateDataset, freshness, netReturnOf, resolveBankSelection, resolveSelection } from '../js/ranking.js';
 import { addDays, addMonthsClamp, diffDays, makeDate, parseISODate, resolveStartDate, toISO } from '../js/dates.js';
 import { formatMNT, formatPercentFromFraction, parseAmountInput, roundHalfAwayFromZero } from '../js/format.js';
 import { validateDataset } from '../js/data.js';
 import { termCandidates } from '../js/calc.js';
 import {
-  defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareRateMatrix, prepareTermCurve, POINT_STYLE,
+  prepareGrowthSeries, prepareRankingChart, prepareRateMatrix,
 } from '../js/chartdata.js';
 import { renderFeatured, renderMatrix, renderNonRanked, renderRanking } from '../js/ui.js';
 import { growthTicks } from '../js/charts.js';
@@ -412,26 +413,20 @@ test('P3-1. Эрэмбийн график (D17): цэвэр өгөөжөөр, э
   eq(prepareRankingChart(loss, null, { limit: 1 }).length, 1, 'limit');
 });
 
-test('P3-2. Хүүгийн муруй: зарлаагүй хугацаа null (интерполяцгүй), ≈ тааруулсан тэмдэг, баталгаажаагүй/хассан банк цэггүй', () => {
-  const curve = prepareTermCurve(twoBankDataset(), inputs());
-  const a = curve.series.find((s) => s.bankId === 'a');
-  eq(a.points.map((p) => (p ? p.percent : null)).join(','), ',9,,,14,,', 'a: 3, 12 сар л');
-  const b = curve.series.find((s) => s.bankId === 'b');
-  eq(b.points[4].matchType, 'mapped', 'b 12 сар = 365 өдөр → mapped');
-  eq(b.points[4].sourceTerm, '365 өдөр', 'анхны нэгж хадгалагдана');
-  eq(b.points[4].mappedDays, 365, 'D1 өдөр');
-  eq(POINT_STYLE[b.points[4].matchType], 'triangle', '≈ цэгийн хэлбэр');
-  eq(b.points[1], null, 'b 3 сар (90 өдөр) зарлаагүй → null');
-  eq(curve.withoutPoints.map((x) => x.bankId).sort().join(','), 'c,d,e', 'c баталгаажаагүй, d хассан, e мэдээлэлгүй');
-  const small = prepareTermCurve(twoBankDataset(), inputs({ principal: 1_000_000 }));
-  ok(!small.series.some((s) => s.bankId === 'b'), 'доод дүнгээс бага бол b цэггүй');
-});
+/** Ranked entry of one bank at every month chip (null = not ranked at that term). */
+const atEveryChip = (ds, bankId, extra = {}) => TERM_CHIPS.map((months) => (
+  evaluateDataset(ds, inputs({ ...extra, months })).ranked.find((e) => e.bank.id === bankId) ?? null));
 
-test('P3-3. Муруйн анхдагч банкууд: эрэмбийн эхний 5, дутвал хамгийн өндөр хүүгээр нөхнө', () => {
-  const pts = (v) => [{ percent: v }, null];
-  const curve = { series: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id, i) => ({ bankId: id, points: pts(10 + i) })) };
-  eq(defaultCurveBanks(curve, ['c', 'a', 'x']).join(','), 'c,a,g,f,e', 'эрэмбэ эхэнд, дараа нь хүүгээр');
-  eq(defaultCurveBanks(curve, ['a', 'b', 'c', 'd', 'e', 'f']).length, 5, 'дээд тал нь 5');
+test('P3-2. Бүх хугацааны товч: зарлаагүй хугацаа эрэмбэд орохгүй (интерполяцгүй), ≈ тааруулсан тэмдэг, баталгаажаагүй/хассан банк орохгүй', () => {
+  const ds = twoBankDataset();
+  eq(atEveryChip(ds, 'a').map((e) => (e ? e.offer.annualPercent : null)).join(','), ',9,,,14,,', 'a: 3, 12 сар л');
+  const b = atEveryChip(ds, 'b');
+  eq(b[4].match.match_type, 'mapped', 'b 12 сар = 365 өдөр → mapped');
+  eq(b[4].sourceTerm, '365 өдөр', 'анхны нэгж хадгалагдана');
+  eq(b[4].match.termDays, 365, 'D1 өдөр');
+  eq(b[1], null, 'b 3 сар (90 өдөр) зарлаагүй → null');
+  for (const id of ['c', 'd', 'e']) ok(atEveryChip(ds, id).every((e) => e === null), `${id}: баталгаажаагүй, хассан, мэдээлэлгүй банк орохгүй`);
+  ok(atEveryChip(ds, 'b', { principal: 1_000_000 }).every((e) => e === null), 'доод дүнгээс бага бол b орохгүй');
 });
 
 test('P3-4. Өсөлтийн график (хугацааны эцэст): үндсэн дүн тогтмол, загварчилсан хуримтлал, эцсийн утга самбартай тэнцүү', () => {
@@ -811,7 +806,7 @@ async function verifiedDatasetCheck() {
 }
 
 async function verifiedPhase3Check() {
-  const name = 'P3-9. Баталгаажсан өгөгдөл: хүүгийн хүснэгт ба муруй (12 банк, төлөв, анхны нэгж, улирлын хүү эрэмбэгүй)';
+  const name = 'P3-9. Баталгаажсан өгөгдөл: хүүгийн хүснэгт ба бүх хугацааны эрэмбэ (12 банк, төлөв, анхны нэгж, улирлын хүү эрэмбэгүй)';
   try {
     const data = await fetch('../data/deposits.json', { cache: 'no-store' }).then((r) => r.json());
     const m = prepareRateMatrix(data);
@@ -835,14 +830,13 @@ async function verifiedPhase3Check() {
     eq(row('chinggis-foreign').cells[0].state, 'excluded', 'Чингис хаан хасагдсан');
     eq(row('bogd-term').cells[11].state, 'unverified', 'Богд баталгаажаагүй');
 
-    const curve = prepareTermCurve(data, inputs({ today: D('2026-11-11'), startDate: D('2026-11-11'), inflation: 0.134 }));
-    eq(curve.withoutPoints.map((b) => b.bankId).sort().join(','), 'bogd,chinggis,xac', 'муруйд цэггүй банк');
-    const tb = curve.series.find((s) => s.bankId === 'transbank').points.map((p) => (p ? p.percent : null));
-    eq(tb.join(','), ',11,11,11.5,,,', 'Тээвэр: 1 сар (баталгаажаагүй), 12–24 сар (улирал) цэггүй');
-    const nb = curve.series.find((s) => s.bankId === 'nibank').points.slice(4);
-    ok(nb.every((p) => p === null), 'ҮХОБ 12–24 сар цэггүй');
-    const arig = curve.series.find((s) => s.bankId === 'arig').points;
-    eq(arig.map((p) => (p ? p.matchType : null)).join(','), 'mapped,mapped,mapped,mapped,mapped,mapped,mapped', 'Ариг бүх чип ≈ (30–749 хоног)');
+    const on = { today: D('2026-11-11'), startDate: D('2026-11-11'), inflation: 0.134 };
+    const never = data.banks.filter((b) => atEveryChip(data, b.id, on).every((e) => e === null));
+    eq(never.map((b) => b.id).sort().join(','), 'bogd,chinggis,xac', 'аль ч хугацаанд эрэмбэд ороогүй банк');
+    const tb = atEveryChip(data, 'transbank', on).map((e) => (e ? e.offer.annualPercent : null));
+    eq(tb.join(','), ',11,11,11.5,,,', 'Тээвэр: 1 сар (баталгаажаагүй), 12–24 сар (улирал) эрэмбэгүй');
+    ok(atEveryChip(data, 'nibank', on).slice(4).every((e) => e === null), 'ҮХОБ 12–24 сар эрэмбэгүй');
+    eq(atEveryChip(data, 'arig', on).map((e) => (e ? e.match.match_type : null)).join(','), 'mapped,mapped,mapped,mapped,mapped,mapped,mapped', 'Ариг бүх чип ≈ (30–749 хоног)');
     results.push({ name, ok: true });
   } catch (e) {
     results.push({ name, ok: false, message: e.message });

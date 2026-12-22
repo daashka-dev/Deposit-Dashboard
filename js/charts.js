@@ -4,7 +4,6 @@
 
 import { formatDateMN, addDays, addMonthsClamp, diffDays } from './dates.js';
 import { formatMNT, formatPercent } from './format.js';
-import { MATCH_TEXT, POINT_STYLE } from './chartdata.js';
 import { el } from './ui.js';
 import { bankLogo } from './banklogos.js';
 import { NET_TIE_TOLERANCE } from './termcompare.js';
@@ -65,12 +64,6 @@ function upsert(key, canvas, config) {
 function destroy(key) {
   instances.get(key)?.destroy();
   instances.delete(key);
-}
-
-/** Re-measures a chart (e.g. after its collapsed section was opened). */
-export function resizeChart(key) {
-  const chart = instances.get(key);
-  if (chart) { chart.resize(); chart.update('none'); }
 }
 
 export const NOT_AVAILABLE_TEXT = 'Chart.js (vendor/chartjs-4.4.1) ачаалагдсангүй. Хүснэгт ба тооцооны мэдээлэл хэвээр ажиллана.';
@@ -583,107 +576,6 @@ export function renderNetTermCharts(container, model, { selectedMonths } = {}) {
     if (!card) { card = netCard(row.months); grid.append(card); }
     updateNetCard(card, row, colours, row.months === selectedMonths);
   });
-}
-
-// ---------------------------------------------------------------- 2. term curve
-
-const CHANNEL = { online: 'онлайн', branch: 'салбар', any: 'онлайн ба салбар' };
-
-function pointNote(p) {
-  if (!p) return [];
-  const lines = [];
-  if (p.matchType === 'mapped') lines.push(`≈ тааруулсан: банк «${p.sourceTerm}» гэж зарласан → ${p.months} сар (${p.mappedDays} өдөр)`);
-  else if (p.matchType === 'month_range') lines.push(`Сарын интервал: «${p.sourceTerm}»`);
-  else lines.push(`Зарласан хугацаа: ${p.sourceTerm}`);
-  if (p.bonusPercent > 0) lines.push(`Үндсэн ${formatPercent(p.basePercent)} + дүнгийн нэмэгдэл ${formatPercent(p.bonusPercent)}`);
-  lines.push(`${p.productName}${CHANNEL[p.channel] ? ` · ${CHANNEL[p.channel]}` : ''}`);
-  if (p.demo) lines.push('DEMO өгөгдөл');
-  if (p.research) lines.push('Судлаачийн нягталсан мэдээлэл');
-  return lines;
-}
-
-export function renderTermCurve({ box, canvas, togglesEl, notesEl }, curve, visibleIds, { onToggle, onReset }) {
-  // Toggles are plain checkboxes (keyboard accessible); they double as the legend.
-  togglesEl.replaceChildren(
-    ...curve.series.map((s) => {
-      const id = `curve-toggle-${s.bankId}`;
-      const shown = visibleIds.includes(s.bankId);
-      const count = s.points.filter(Boolean).length;
-      return el('label', { class: 'toggle', for: id },
-        el('input', { type: 'checkbox', id, checked: shown, onchange: (e) => onToggle(s.bankId, e.target.checked) }),
-        el('span', { class: 'toggle__swatch', style: `background:${s.color}`, 'aria-hidden': 'true' }),
-        el('span', { text: s.label }),
-        el('span', { class: 'toggle__meta', text: `${count}/${curve.chips.length}` }));
-    }),
-    el('button', { type: 'button', class: 'btn btn--ghost btn--small', onclick: onReset }, 'Шилдэг 5'),
-  );
-
-  const visible = curve.series.filter((s) => visibleIds.includes(s.bankId));
-  const missing = curve.withoutPoints.map((b) => b.label).join(', ');
-  notesEl.replaceChildren(
-    el('li', {}, el('strong', { text: 'Тэмдэглэгээ: ' }), '● зарласан сар · ◆ сарын интервал (', el('em', { text: MATCH_TEXT.month_range }), ') · ▲ ', el('em', { text: MATCH_TEXT.mapped }), ' (өдрөөр зарласан хугацааг D1 хүснэгтээр тааруулсан).'),
-    el('li', { text: 'Зөвхөн баталгаажсан, шаардлага хангасан, зарлагдсан хүү. Санал зарлаагүй хугацаанд цэг байхгүй (завсар үлдэнэ) — хүүг таамаглаж нөхөхгүй. Цэгүүдийг холбосон шугам нь харьцуулалтад зориулсан бөгөөд завсрын хугацааны хүү биш.' }),
-    el('li', { text: 'Жилийн нэрлэсэн хүү (татвар, инфляцаас өмнө). Оруулсан дүнд хамаарах автомат дүнгийн нэмэгдэл орсон.' }),
-    missing && el('li', { text: `Графикт цэггүй банк (баталгаажсан, шаардлага хангасан хүү алга): ${missing}. Шалтгааныг «Эрэмбэд ороогүй банкууд» болон хүүгийн хүснэгтээс харна уу.` }),
-  );
-
-  if (!chartsAvailable()) { setBoxMessage(box, 'График ачаалагдсангүй', NOT_AVAILABLE_TEXT); return; }
-  if (curve.series.length === 0 || visible.length === 0) {
-    destroy('curve');
-    setBoxMessage(box, curve.series.length === 0 ? 'Харуулах хүү алга' : 'Банк сонгоогүй',
-      curve.series.length === 0 ? 'Энэ нөхцөлд баталгаажсан, шаардлага хангасан хүү алга.' : 'Дээрх жагсаалтаас банк сонгоно уу.');
-    canvas.setAttribute('aria-label', 'Хугацаа ба жилийн хүүгийн график: харуулах өгөгдөл алга.');
-    return;
-  }
-  setBoxMessage(box, null);
-  applyDefaults();
-
-  upsert('curve', canvas, {
-    type: 'line',
-    data: {
-      labels: curve.chips.map((m) => `${m} сар`),
-      datasets: visible.map((s) => ({
-        label: s.label,
-        data: s.points.map((p) => (p ? p.percent : null)),
-        borderColor: s.color,
-        backgroundColor: s.color,
-        borderWidth: 2,
-        borderDash: [6, 4],
-        spanGaps: false,
-        tension: 0,
-        pointStyle: s.points.map((p) => (p ? POINT_STYLE[p.matchType] ?? 'circle' : 'circle')),
-        pointRadius: s.points.map((p) => (p ? (p.matchType === 'exact' ? 4 : 6) : 0)),
-        pointHoverRadius: 8,
-        pointBorderColor: s.points.map((p) => (p && p.matchType !== 'exact' ? '#FBBF24' : s.color)),
-        pointBorderWidth: s.points.map((p) => (p && p.matchType !== 'exact' ? 2 : 1)),
-      })),
-    },
-    options: {
-      interaction: { mode: 'nearest', intersect: true },
-      scales: {
-        x: { title: { display: true, text: 'Хугацаа (сарын товч)' }, grid: { display: false } },
-        y: {
-          title: { display: true, text: 'Жилийн нэрлэсэн хүү, %' },
-          ticks: { callback: (v) => formatPercent(v, { decimals: 1 }) },
-        },
-      },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            label: (c) => `${c.dataset.label}: ${formatPercent(c.parsed.y)}`,
-            afterLabel: (c) => pointNote(visible[c.datasetIndex].points[c.dataIndex]),
-          },
-        },
-      },
-    },
-  });
-
-  const desc = visible.map((s) => {
-    const pts = s.points.map((p, i) => `${curve.chips[i]} сар ${p ? formatPercent(p.percent) + (p.matchType === 'mapped' ? ' (≈ тааруулсан)' : p.matchType === 'month_range' ? ' (интервал)' : '') : 'саналгүй'}`);
-    return `${s.label}: ${pts.join(', ')}`;
-  }).join('. ');
-  canvas.setAttribute('aria-label', `${curve.mode === 'demo' ? 'DEMO. ' : curve.mode === 'research' ? 'Судлаачийн нягталсан мэдээлэл. ' : ''}Хугацаа ба жилийн нэрлэсэн хүүгийн шугаман график. ${desc}.`);
 }
 
 // ---------------------------------------------------------------- 3. growth

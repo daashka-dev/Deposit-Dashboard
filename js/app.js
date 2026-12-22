@@ -19,17 +19,15 @@ import {
   renderTermCompare,
 } from './ui.js';
 import { TERM_COMPARE_HEADERS, termCompareRows, termComparison } from './termcompare.js';
+import { prepareGrowthSeries, prepareRankingChart } from './chartdata.js';
 import {
-  defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareTermCurve,
-} from './chartdata.js';
-import {
-  renderGrowthChart, renderNetTermCharts, renderRankingChart, renderRealCharts, renderTermCurve, resizeChart, showError, showLoading,
+  renderGrowthChart, renderNetTermCharts, renderRankingChart, renderRealCharts, showError, showLoading,
 } from './charts.js';
 import { csvFileName, downloadCSV, rankingCSV, toCSV } from './csvexport.js';
 
 const $ = (id) => document.getElementById(id);
 
-const chartBoxes = () => [$('ranking-chart-box'), $('curve-chart-box'), $('growth-chart-box')];
+const chartBoxes = () => [$('ranking-chart-box'), $('growth-chart-box')];
 
 /** Visual only: teal fill of a range track up to the thumb (CSS var --fill). */
 function syncRangeFill(slider) {
@@ -64,7 +62,6 @@ const state = {
   selectedBankId: null,
   selectionManual: false, // I-05: true only after the user clicks a ranked bank
   droppedBankId: null, // I-05: manual pick that left the ranking (D15 notice)
-  curveBankIds: null, // null = default (top 5 of the current ranking); array once the user toggles
   barsAll: false, // net-income bar chart: top 5 (default) or every ranked bank
 };
 
@@ -139,27 +136,6 @@ function render() {
     { onSelect: select, demo: result.mode === 'demo' ? 'DEMO өгөгдөл' : result.mode === 'research' ? 'Судлаачийн нягталсан мэдээлэл' : null },
   );
   renderNonRanked($('nonranked'), result);
-
-  // Term curve: same eligibility engine at every chip; never interpolated.
-  const curve = prepareTermCurve(state.dataset, inputs);
-  const available = new Set(curve.series.map((s) => s.bankId));
-  const visibleIds = state.curveBankIds
-    ? state.curveBankIds.filter((id) => available.has(id))
-    : defaultCurveBanks(curve, result.ranked.map((e) => e.bank.id));
-  renderTermCurve(
-    { box: $('curve-chart-box'), canvas: $('curve-chart'), togglesEl: $('curve-toggles'), notesEl: $('curve-notes') },
-    curve, visibleIds,
-    {
-      onToggle: (bankId, checked) => {
-        const current = new Set(visibleIds);
-        if (checked) current.add(bankId); else current.delete(bankId);
-        state.curveBankIds = curve.series.map((s) => s.bankId).filter((id) => current.has(id));
-        render();
-        document.getElementById(`curve-toggle-${bankId}`)?.focus();
-      },
-      onReset: () => { state.curveBankIds = null; render(); },
-    },
-  );
 
   renderGrowthChart(
     {
@@ -360,13 +336,6 @@ function setupStartDate() {
   });
 }
 
-// ---------------------------------------------------------------- accordions
-
-/** Charts inside collapsed sections are sized again when their section opens. */
-function setupAccordions() {
-  $('curve-acc').addEventListener('toggle', (e) => { if (e.currentTarget.open) resizeChart('curve'); });
-}
-
 // ---------------------------------------------------------------- bar chart: top 5 / all ranked banks
 
 function setupBarsToggle() {
@@ -451,7 +420,6 @@ async function init() {
     // window.__DASHBOARD_DATA__.quality) and renderQuality() stays available in ui.js.
     void quality;
     render();
-    setupAccordions();
     setupBarsToggle();
   } catch (err) {
     const box = $('load-error');

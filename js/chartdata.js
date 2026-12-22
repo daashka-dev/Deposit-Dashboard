@@ -5,22 +5,6 @@
 import { TERM_CHIPS, TERM_DAY_MAP } from './config.js';
 import { sourceTermLabel, termCandidates, yearFraction } from './calc.js';
 import { addMonthsClamp, diffDays, sameDate } from './dates.js';
-import { evaluateDataset } from './ranking.js';
-
-/** Fixed per-bank series colours (DESIGN_SYSTEM.md «Chart series»), by dataset order. */
-export const SERIES_COLORS = Object.freeze([
-  '#2DD4BF', '#60A5FA', '#FBBF24', '#F472B6', '#A78BFA', '#FB923C',
-  '#A3E635', '#38BDF8', '#E879F9', '#34D399', '#FDE047', '#CBD5E1',
-]);
-
-/** Non-colour marker of how a point's term was matched (D1, D14 P2-A). */
-export const POINT_STYLE = Object.freeze({ exact: 'circle', month_range: 'rectRot', mapped: 'triangle' });
-
-export const MATCH_TEXT = Object.freeze({
-  exact: 'Зарласан сар',
-  month_range: 'Сарын интервал',
-  mapped: '≈ тааруулсан',
-});
 
 const signOf = (v) => (v > 0 ? 'positive' : v < 0 ? 'negative' : 'zero');
 
@@ -48,58 +32,6 @@ export function prepareRankingChart(result, selectedBankId, { limit = Infinity }
     demo: Boolean(e.flags.demo),
     research: Boolean(e.flags.research),
   }));
-}
-
-// ---------------------------------------------------------------- 2. term curve
-
-/**
- * For every chip, runs the same evaluation as the ranking and keeps the
- * ranked (eligible, rankable) offer of each bank. A chip without such an offer
- * is `null` — never interpolated. Banks with no point at any chip are listed
- * in `withoutPoints`.
- */
-export function prepareTermCurve(dataset, inputs, chips = TERM_CHIPS) {
-  const perChip = chips.map((months) => evaluateDataset(dataset, { ...inputs, months }));
-  const series = [];
-  const withoutPoints = [];
-  dataset.banks.forEach((bank, index) => {
-    const points = perChip.map((res, i) => {
-      const e = res.ranked.find((r) => r.bank.id === bank.id);
-      if (!e) return null;
-      return {
-        months: chips[i],
-        percent: e.offer.annualPercent,
-        basePercent: e.offer.baseAnnualPercent,
-        bonusPercent: e.offer.bonusPercent,
-        matchType: e.match.match_type,
-        sourceTerm: e.sourceTerm,
-        mappedDays: e.match.term_basis === 'days' ? e.match.termDays : null,
-        productName: e.product.name,
-        channel: e.product.channel,
-        illustrative: e.flags.illustrative,
-        demo: e.flags.demo,
-        research: e.flags.research,
-      };
-    });
-    if (points.some(Boolean)) {
-      series.push({ bankId: bank.id, label: bank.name, color: SERIES_COLORS[index % SERIES_COLORS.length], points });
-    } else {
-      withoutPoints.push({ bankId: bank.id, label: bank.name });
-    }
-  });
-  return { chips: [...chips], series, withoutPoints, mode: dataset.dataset_status };
-}
-
-/** Up to `n` banks: current ranking order first, then the highest published curve rate. */
-export function defaultCurveBanks(curve, rankedIds, n = 5) {
-  const available = new Set(curve.series.map((s) => s.bankId));
-  const picked = rankedIds.filter((id) => available.has(id)).slice(0, n);
-  if (picked.length < n) {
-    const maxRate = (s) => Math.max(...s.points.filter(Boolean).map((p) => p.percent));
-    const rest = curve.series.filter((s) => !picked.includes(s.bankId)).sort((a, b) => maxRate(b) - maxRate(a));
-    for (const s of rest) { if (picked.length >= n) break; picked.push(s.bankId); }
-  }
-  return picked;
 }
 
 // ---------------------------------------------------------------- 3. growth chart
