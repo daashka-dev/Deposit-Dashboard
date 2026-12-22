@@ -1,6 +1,6 @@
 // DOM rendering. All dynamic text goes through textContent (never innerHTML).
 
-import { TERM_DAY_MAP, TAX_RATE, FRESHNESS_DAYS } from './config.js';
+import { TERM_DAY_MAP, TAX_RATE } from './config.js';
 import { formatDateMN, parseObservedDate } from './dates.js';
 import { formatMNT, formatPercent, formatPercentFromFraction } from './format.js';
 import { CATEGORY } from './ranking.js';
@@ -108,7 +108,7 @@ export function entryBadges(entry) {
     f.amountBonus && badge(`+${entry.offer.bonusPercent}% дүнгийн нэмэгдэл`, 'warn', 'Банкны зарласан дүнгийн шатлалын нэмэлт хүү'),
     f.illustrative && badge('Жишээ тооцоо (ACT/365)', 'warn', 'Банкны хүү тооцох арга тодорхойгүй'),
     f.payoutAssumed && badge('Хүү олгох хэлбэр тодорхойгүй', 'warn', 'Хугацааны эцэст олгоно гэж жишээ байдлаар тооцсон'),
-    f.stale && badge('Шинэчлэх шаардлагатай', 'warn', f.observedUnknown ? 'Ажигласан огноо тодорхойгүй' : `${FRESHNESS_DAYS} хоногоос хуучин`),
+    f.observedUnknown && badge('Шалгасан огноо тодорхойгүй', 'warn', 'Хүүг хэзээ шалгасан нь бүртгэгдээгүй (D21)'),
   ].filter(Boolean);
 }
 
@@ -132,7 +132,7 @@ export function renderHeader(container, dataset) {
     const rs = dataset.research?.researcher;
     const allChecked = Boolean(rs) && rs.VERIFIED > 0 && rs.RECHECK === 0;
     const items = [
-      ['Мэдээлэл шалгасан:', snapshot ? formatDateMN(snapshot) : 'тодорхойгүй', 'header-pill__main'],
+      ['Хүүг сүүлд шалгасан:', snapshot ? formatDateMN(snapshot) : 'тодорхойгүй', 'header-pill__main'],
       ['Төлөв:', allChecked ? `Судлаач нягталсан · ${src}` : `Судлаач нягталсан, ${rs?.RECHECK ?? '?'} утга дахин нягтлах · ${src}`,
         allChecked ? 'is-ok' : 'is-warn'],
     ];
@@ -208,7 +208,7 @@ function assumptionLabels(entry) {
     f.amountBonus && `+${formatPercent(entry.offer.bonusPercent)} дүнгийн нэмэгдэл`,
     f.illustrative && 'Жишээ тооцоо (ACT/365)',
     f.payoutAssumed && 'Хүү олгох хэлбэр тодорхойгүй',
-    f.stale && 'Шинэчлэх шаардлагатай',
+    f.observedUnknown && 'Шалгасан огноо тодорхойгүй',
   ].filter(Boolean);
 }
 
@@ -262,7 +262,7 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
   if (o.payoutAssumed) notes.push('Хүү олгох хэлбэр тодорхойгүй — хүүг хугацааны эцэст нэг удаа олгоно гэж тооцсон.');
   if (monthly) notes.push('Сар бүр олгосон хүүг дахин хадгаламжид оруулахгүй, нийлмэл болгохгүй гэж тооцсон.');
   if (o.scheduleIllustrative) notes.push('Сар бүрийн төлбөрийн огноог жишээ байдлаар тооцсон.');
-  if (entry.flags.stale) notes.push(entry.flags.observedUnknown ? 'Мэдээллийг ажигласан огноо тодорхойгүй — шинэчлэх шаардлагатай.' : `Мэдээлэл ${FRESHNESS_DAYS} хоногоос хуучин — шинэчлэх шаардлагатай.`);
+  if (entry.flags.observedUnknown) notes.push('Хүүг шалгасан огноо тодорхойгүй.');
   if (showInflation && o.inflation < 0) notes.push('Дефляцийн сценари: үнийн түвшин буурна гэж үзсэн.');
   if (entry.tieHidden) notes.push('Цэвэр өгөөж нь өөр банктай бүхэлчлэлийн түвшинд тэнцүү харагдаж байна.');
 
@@ -537,7 +537,7 @@ const MARKS = [
   { key: 'bonus', short: '+%', legend: 'Дүнгийн шатлалын нэмэгдэл хүү орсон' },
   { key: 'act', short: 'ACT', legend: 'Жишээ тооцоо (ACT/365) — банкны хүү тооцох арга тодорхойгүй' },
   { key: 'payout', short: 'Ө', legend: 'Хүү олгох хэлбэр тодорхойгүй — хугацааны эцэст олгоно гэж тооцсон' },
-  { key: 'stale', short: '!', legend: 'Шинэчлэх шаардлагатай — мэдээлэл хуучирсан' },
+  { key: 'stale', short: '!', legend: 'Хүүг шалгасан огноо тодорхойгүй' },
 ];
 
 function rowMarks(entry) {
@@ -556,7 +556,7 @@ function rowMarks(entry) {
     f.amountBonus && with_('bonus', `Үндсэн ${formatPercent(entry.offer.baseAnnualPercent)} + дүнгийн нэмэгдэл ${formatPercent(entry.offer.bonusPercent)}`),
     f.illustrative && with_('act', 'Жишээ тооцоо (ACT/365)'),
     f.payoutAssumed && with_('payout', 'Хүү олгох хэлбэр тодорхойгүй'),
-    f.stale && with_('stale', 'Шинэчлэх шаардлагатай'),
+    f.observedUnknown && with_('stale'),
   ].filter(Boolean);
 }
 
@@ -732,7 +732,7 @@ export function renderMethodology(container, dataset) {
           li('Инфляци:', 'жилийн тогтмол сценари. Сараар зарласан хугацаанд T = сар/12, өдрөөр зарласан хугацаанд T = өдөр/365. Мөнгөн урсгал бүрийг өөрийн огноогоор тохируулна.'),
           li('Сценари:', 'түүхэн ажиглалт эсвэл гараар оруулсан утга — ирээдүйн таамаглал биш. Сөрөг утга нь дефляци.'),
           li('Бүхэлчлэл:', 'дотоод тооцоо бүрэн нарийвчлалтай; зөвхөн дэлгэцэнд бүхэл төгрөг рүү (0.5 → дээш) бүхэлчилнэ. Бүхэлчилсэн дүнгүүд ±1 ₮ зөрж болно.'),
-          li('Хуучирсан мэдээлэл:', `${FRESHNESS_DAYS} хоногоос хуучин эсвэл огноогүй мэдээлэлд «Шинэчлэх шаардлагатай» тэмдэг гарна.`))),
+          li('Шалгасан огноо:', 'хүүг банкны хуудастай хамгийн сүүлд тулгасан огноог харуулна. Хүү түүнээс хойш өөрчлөгдсөн байж болно.'))),
       el('div', {},
         el('h3', { text: 'Эх сурвалж' }),
         el('ul', { class: 'method-list' },

@@ -91,7 +91,7 @@ function entryFlags(entry) {
     f.illustrative && 'Жишээ тооцоо (ACT/365)',
     f.payoutAssumed && 'Хүү олгох хэлбэр тодорхойгүй — хугацааны эцэст гэж тооцсон',
     f.scheduleIllustrative && 'Төлбөрийн огноо жишээ',
-    f.stale && 'Шинэчлэх шаардлагатай',
+    f.observedUnknown && 'Шалгасан огноо тодорхойгүй',
     entry.tieHidden && 'Бүхэлчлэлийн түвшинд тэнцүү',
   ].filter(Boolean).join('; ');
 }
