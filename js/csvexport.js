@@ -83,8 +83,8 @@ function entryFlags(entry) {
   const f = entry.flags;
   return [
     f.demo && 'DEMO',
-    f.research && (entry.evidence?.researcher === 'VERIFIED' ? `Судлаач нягталсан (${entry.evidence.researcherChecked ?? '—'})` : 'Дахин нягтлах шаардлагатай'),
-    entry.evidence && `Автомат файл-нотолгоо: ${entry.evidence.result}`,
+    f.research && (entry.evidence?.researcher === 'VERIFIED' ? `Судлаач нягталсан (${entry.evidence.researcherChecked ?? '—'})` : entry.evidence?.researcher === 'OFFICIAL_PAGE' ? 'Стандарт хүү: албан хуудаснаас, судлаач нягтлаагүй' : 'Дахин нягтлах шаардлагатай'),
+    entry.evidence?.result && `Автомат файл-нотолгоо: ${entry.evidence.result}`,
     f.mapped && `≈ тааруулсан (${entry.sourceTerm} → ${entry.match.months} сар)`,
     f.monthRange && 'Сарын интервал',
     f.amountBonus && `+${entry.offer.bonusPercent}% дүнгийн нэмэгдэл`,
@@ -92,6 +92,7 @@ function entryFlags(entry) {
     f.payoutAssumed && 'Хүү олгох хэлбэр тодорхойгүй — хугацааны эцэст гэж тооцсон',
     f.scheduleIllustrative && 'Төлбөрийн огноо жишээ',
     f.observedUnknown && 'Шалгасан огноо тодорхойгүй',
+    entry.tied && 'Ижил цэвэр өгөөжтэй (эрэмбэ тэнцсэн)',
     entry.tieHidden && 'Бүхэлчлэлийн түвшинд тэнцүү',
   ].filter(Boolean).join('; ');
 }
@@ -109,8 +110,10 @@ export const RANKING_HEADERS = Object.freeze([
   'Цэвэр өгөөж, татварын дараа, хугацааны нийт (%)',
   'Бодит өгөөж, хугацааны нийт (%)', 'Бодит өгөөж, жилд шилжүүлсэн (%)',
   'Хүү олгох хэлбэр', 'Хүү олгох хэлбэрийг таамагласан', 'Тооцооны арга', 'Тэмдэглэгээ',
-  'Эх сурвалж (URL)', 'Ажигласан огноо', 'Хуучирсан (>30 хоног)',
+  'Эх сурвалж (URL)', 'Ажигласан огноо', 'Хуучирсан (>30 хоног)', 'Болзолт хүүгийн нөхцөл',
 ]);
+
+const CONDITION_STATUS_TEXT = { confirmed: 'хангана гэж сонгосон', unconfirmed: 'хангах эсэх тодорхойгүй', declined: 'хангахгүй, стандарт хүүгээр' };
 
 /**
  * Ranked banks (in displayed order) followed by every non-ranked bank with its
@@ -148,6 +151,7 @@ export function rankingCSVRows(result, inputs) {
       o.calc_status === 'bank_convention' ? `${o.convention} (банкны)` : 'ACT/365 (жишээ тооцоо)',
       entryFlags(e),
       e.sourceUrl ?? '', observedISO(e.observedAt) ?? 'тодорхойгүй', e.flags.stale,
+      e.conditional ? `${e.conditional.requirement}: ${CONDITION_STATUS_TEXT[e.conditional.status]}` : '',
     ];
   });
 

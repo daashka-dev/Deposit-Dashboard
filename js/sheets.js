@@ -105,7 +105,7 @@ export async function loadSheetsData({ sheetsUrl, fallbackUrl, fetchImpl = fetch
       if (JSON.stringify(parsed.head) !== JSON.stringify(SHEETS_COLUMNS)) {
         throw new Error(`баганын бүтэц өөр (${parsed.head.length} багана)`);
       }
-      return { source: 'live', url: sheetsUrl, error: null, ...parsed, ...checkSheetsTable(parsed) };
+      return { source: 'live', loadedAt: new Date(), url: sheetsUrl, error: null, ...parsed, ...checkSheetsTable(parsed) };
     } catch (e) {
       liveError = e.message || String(e);
     }
@@ -119,7 +119,7 @@ export async function loadSheetsData({ sheetsUrl, fallbackUrl, fetchImpl = fetch
     throw new Error(`Google Sheets (${liveError}) болон локал нөөц файл (${fallbackUrl}: ${e.message}) хоёулаа ачаалагдсангүй.`);
   }
   const parsed = recordsFromText(text);
-  return { source: 'fallback', url: fallbackUrl, error: liveError, ...parsed, ...checkSheetsTable(parsed) };
+  return { source: 'fallback', loadedAt: new Date(), url: fallbackUrl, error: liveError, ...parsed, ...checkSheetsTable(parsed) };
 }
 
 /**
