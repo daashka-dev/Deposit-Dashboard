@@ -3,7 +3,7 @@
 // canvases. Chart.js is the vendored UMD build (window.Chart, D12).
 
 import { formatDateMN, addDays, addMonthsClamp, diffDays } from './dates.js';
-import { formatMNT, formatPercent } from './format.js';
+import { formatMNT, formatPercent, formatPercentFromFraction } from './format.js';
 import { el } from './ui.js';
 import { bankLogo } from './banklogos.js';
 import { NET_TIE_TOLERANCE } from './termcompare.js';
@@ -294,7 +294,7 @@ export const realColourClass = (cls) => (cls === 'positive' ? 'is-positive' : cl
 
 function realCard(months) {
   return el('div', { class: 'rs-card', 'data-months': String(months) },
-    el('h4', { class: 'rs-term', text: `${months} сарын бодит өгөөж` }),
+    el('h3', { class: 'rs-term', text: `${months} сарын бодит өгөөж` }),
     el('p', { class: 'rs-counts' }),
     el('div', { class: 'rg' },
       el('div', { class: 'rg-names' }),
@@ -326,6 +326,7 @@ function updateRealCard(card, row, colours) {
     bankLogo(it.bank, { size: 20 }), el('span', { class: 'rg-name__text', text: shortBankName(it.bank.name) }))));
   card.querySelector('.rg-vals').replaceChildren(...items.map((it) => el('div', {
     class: `rg-val ${realColourClass(it.cls)}`, text: formatMNT(it.realGain, { signed: true }),
+    'data-pct': `${it.cls === 'positive' ? '▲' : it.cls === 'negative' ? '▼' : '='} ${formatPercentFromFraction(it.realReturn, { signed: true })}`,
   })));
   const plot = card.querySelector('.rg-plot');
   plot.style.height = `${items.length * REAL_ROW_PX + REAL_AXIS_PX}px`;
@@ -383,7 +384,7 @@ function updateRealCard(card, row, colours) {
         tooltip: {
           callbacks: {
             title: (c) => items[c[0].dataIndex].bank.name,
-            label: (c) => `Бодит өгөөж: ${formatMNT(items[c.dataIndex].realGain, { signed: true })}`,
+            label: (c) => `Худалдан авах чадварын өөрчлөлт: ${formatMNT(items[c.dataIndex].realGain, { signed: true })} (${formatPercentFromFraction(items[c.dataIndex].realReturn, { signed: true })})`,
           },
         },
       },
@@ -414,17 +415,18 @@ export function renderRealCharts(container, model, { enabled, startText }) {
   if (!grid) {
     grid = el('div', { class: 'rs-grid' });
     container.replaceChildren(
-      el('h3', { class: 'rs-title', text: 'Инфляц тооцсон бодит өгөөжийн харьцуулалт' }),
+      el('h2', { class: 'rs-title', text: 'Инфляц тооцсон бодит өгөөжийн харьцуулалт' }),
       el('p', { class: 'section__sub rs-sub' }),
+      el('p', { class: 'rs-explain', text: 'Бодит өгөөж нь үнийн өсөлтийг хассаны дараах өгөөж. Сөрөг (−) бол хүү нэмэгдсэн ч тэр мөнгөөр өнөөдрийнхөөс бага зүйл худалдаж авна; эерэг (+) бол илүү ихийг авна.' }),
       grid,
       el('p', { class: 'rs-legend' },
-        el('span', { class: 'rs-key rs-seg--pos' }), 'эерэг ',
-        el('span', { class: 'rs-key rs-seg--neg' }), 'сөрөг ',
-        el('span', { class: 'rs-key rs-seg--zero' }), 'тэг'),
-      el('p', { class: 'tc-note', text: 'Бодит өгөөж = инфляцаар тохируулсан өнөөгийн худалдан авах чадвар − үндсэн дүн (хугацааны нийт, ₮); мөнгөн урсгал бүрийг өөрийн огноонд дефляцласан. Ангилал: жилчилсэн бодит өгөөж |r| < 0.005 нэгж хувь бол «тэг». Инфляцын утга нь түүхэн ажиглалт эсвэл таны оруулсан сценари — ирээдүйн баталгаа биш.' }));
+        el('span', { class: 'rs-key rs-seg--pos' }), '+ эерэг (0-ээс баруун тийш) ',
+        el('span', { class: 'rs-key rs-seg--neg' }), '− сөрөг (0-ээс зүүн тийш) ',
+        el('span', { class: 'rs-key rs-seg--zero' }), '0 — өөрчлөлтгүй'),
+      el('p', { class: 'tc-note', text: 'Дүн (₮) = өнөөгийн худалдан авах чадвар − үндсэн мөнгө, хугацааны нийт. Хувь (%) нь мөн хугацааны нийт бодит өгөөж. Инфляцын утга нь таны сонгосон хувилбар, ирээдүйн баталгаа биш.' }));
   }
   const methods = model.methods.length ? model.methods.join(', ') : '—';
-  container.querySelector('.rs-sub').textContent = `Үндсэн дүн ${formatMNT(model.principal)} · жилийн инфляц ${formatPercent(model.inflation * 100)} · тооцооллын арга ${methods}${model.illustrative ? ' (жишээ тооцоо)' : ''} · эхлэх огноо ${startText}`;
+  container.querySelector('.rs-sub').textContent = `Үндсэн мөнгө ${formatMNT(model.principal)} · жилийн инфляц ${formatPercent(model.inflation * 100)} · тооцооллын арга ${methods}${model.illustrative ? ' (жишээ тооцоо)' : ''} · эхлэх огноо ${startText}`;
   model.rows.forEach((row) => {
     let card = grid.querySelector(`.rs-card[data-months="${row.months}"]`);
     if (!card) { card = realCard(row.months); grid.append(card); }
@@ -586,13 +588,14 @@ export function renderNetTermCharts(container, model, { selectedMonths } = {}) {
  * Interim points are the modelled accrual of net interest (D16), not payouts.
  * Values come from prepareGrowthSeries (same engine as the ranking).
  */
-export function renderGrowthChart({ box, canvas, titleEl, notesEl, tableEl }, entry, growth, { showInflation = false } = {}) {
+export function renderGrowthChart({ box, canvas, titleEl, notesEl, captionEl = null, tableEl }, entry, growth, { showInflation = false } = {}) {
   if (!entry) {
     destroy('growth');
     titleEl.textContent = 'Хадгаламжийн өсөлт';
     setBoxMessage(box, 'Сонгосон банк алга', 'Эрэмбэлэх санал гарвал сонгосон банкны өсөлт энд харагдана.');
     canvas.setAttribute('aria-label', 'Хадгаламжийн өсөлтийн график: сонгосон банк алга.');
     notesEl.replaceChildren(); tableEl.replaceChildren();
+    if (captionEl) captionEl.textContent = '';
     return;
   }
   titleEl.textContent = `Хадгаламжийн өсөлт (${entry.bank.name}, ${entry.match.months} сар)`;
@@ -600,6 +603,10 @@ export function renderGrowthChart({ box, canvas, titleEl, notesEl, tableEl }, en
   const pts = growth.points;
   const periodic = growth.interimPayments > 0;
   const green = token('--positive', '#34D399');
+  if (captionEl) {
+    captionEl.textContent = `Тасархай шугам — загварчилсан хуримтлал, тухайн өдөр авах боломжтой мөнгө биш. ${growth.payoutAssumed
+      ? 'Хүү олгох хуваарь тодорхойгүй тул хугацааны эцэст гэж үзсэн.' : '◆ — хүү олгох өдөр.'}`;
+  }
 
   notesEl.replaceChildren(...[
     'Эхний цэг — үндсэн мөнгө; сүүлийн цэг — хугацааны эцэст авах нийт мөнгө (үндсэн мөнгө + цэвэр хүүгийн орлого).',
@@ -634,19 +641,23 @@ export function renderGrowthChart({ box, canvas, titleEl, notesEl, tableEl }, en
   setBoxMessage(box, null);
   applyDefaults();
 
-  const axisMNT = (v) => `${(v / 1e6).toFixed(Math.abs(v) < 1e7 ? 2 : 1)} сая ₮`;
+  const axisMNT = (v) => `${(v / 1e6).toFixed(Math.abs(v) < 1e7 ? 2 : 1)} сая`;
   const lastIndex = pts.length - 1;
   const ticks = growthTicks(entry, pts[lastIndex].days);
   const tickLabel = new Map(ticks.map((t) => [t.days, t.label]));
   const tickDays = new Set(ticks.map((t) => t.days));
   // Markers on the plotted points that fall on a tick (real sample dates), the end point larger.
-  const radius = pts.map((p, i) => (i === lastIndex ? 5.5 : tickDays.has(p.days) ? 3.5 : 0));
+  // Known payout dates are diamonds; modelled points are circles.
+  const paysOut = (p) => p.isPayment && !growth.payoutAssumed;
+  const radius = pts.map((p, i) => (i === lastIndex ? 6 : paysOut(p) ? 4.5 : tickDays.has(p.days) ? 3 : 0));
 
   upsert('growth', canvas, {
     type: 'line',
     data: {
       datasets: [{
         label: 'Нийт мөнгө',
+        pointStyle: pts.map((p) => (paysOut(p) ? 'rectRot' : 'circle')),
+        segment: { borderDash: [6, 4] },
         data: pts.map((p) => ({ x: p.days, y: p.nominal })),
         borderColor: green,
         borderWidth: 2.5,
@@ -682,10 +693,12 @@ export function renderGrowthChart({ box, canvas, titleEl, notesEl, tableEl }, en
             maxRotation: 0,
             callback: (v) => tickLabel.get(v) ?? '',
           },
+          title: { display: true, text: 'Хадгаламж эхэлснээс хойшх хугацаа', font: { size: 11 } },
           grid: { display: false },
         },
         y: {
           position: 'left',
+          title: { display: true, text: 'Нийт мөнгө (₮)', font: { size: 11 } },
           ticks: { callback: axisMNT, maxTicksLimit: 5 },
           grid: { color: 'rgba(41, 59, 80, 0.55)' },
           border: { display: false },
@@ -702,12 +715,13 @@ export function renderGrowthChart({ box, canvas, titleEl, notesEl, tableEl }, en
               const date = formatDateMN(p?.date ?? addDays(o.startDate, items[0].parsed.x));
               return p ? `${date} · ${p.days} хоног` : date;
             },
-            label: (c) => `Нийт: ${formatMNT(c.parsed.y)}`,
+            label: (c) => `${pts[c.dataIndex]?.modelled ? 'Загварчилсан нийт дүн' : 'Нийт'}: ${formatMNT(c.parsed.y)}`,
             footer: (items) => {
               const i = items[0].dataIndex;
               const p = pts[i];
               if (!p) return '';
               if (i === 0) return 'Үндсэн мөнгө';
+              if (paysOut(p) && !p.isMaturity) return `Хүү олгох өдөр · нийт олгосон ${formatMNT(p.paidCumulative)}`;
               if (p.isMaturity) return 'Хугацааны эцэст авах нийт мөнгө';
               return 'Загварчилсан хуримтлал (олгогдоогүй)';
             },
