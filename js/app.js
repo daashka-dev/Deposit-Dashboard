@@ -2,11 +2,12 @@
 // calc.js/ranking.js, rendering in ui.js.
 
 import {
-  AMOUNT_SLIDER, DATA_URL, DEFAULTS, FALLBACK_CSV_URL, INFLATION_SLIDER, SHEETS_CSV_URL, SOURCE_CHECK_URL, TERM_CHIPS,
+  AMOUNT_SLIDER, CONDITIONS_URL, DATA_URL, DEFAULTS, FALLBACK_CSV_URL, INFLATION_PRESETS, INFLATION_SLIDER, SHEETS_CSV_URL, SOURCE_CHECK_URL, TERM_CHIPS,
 } from './config.js';
 import { isValidInflation } from './calc.js';
-import { formatDateMN, parseISODate, resolveStartDate, toISO, todayISO } from './dates.js';
-import { formatMNT, parseAmountInput, parsePercentInput } from './format.js';
+// D23: «today» is the calendar date in Mongolia on every device.
+import { formatDateMN, parseISODate, resolveStartDate, toISO, ulaanbaatarISO as todayISO } from './dates.js';
+import { formatMNT, formatPercent, parseAmountInput, parsePercentInput } from './format.js';
 import { loadDataset, validateDataset } from './data.js';
 import {
   SHEETS_EXPECTED, evidenceCounts, evidenceFor, loadOptionalCSV, loadSheetsData, researcherCounts,
@@ -16,8 +17,12 @@ import { BENCHMARK, benchmarkRows, benchmarkSummary } from './benchmark.js';
 import { evaluateDataset, resolveBankSelection } from './ranking.js';
 import {
   el, renderDemoBanner, renderFeatured, renderFooterMeta, renderHeader, renderMethodology, renderNonRanked, renderRanking,
-  renderTermCompare,
+  renderConditionQuestions, renderInsight, renderTermCompare,
 } from './ui.js';
+import { applyConditions, conditionalQuestions, declineAll, loadConditions } from './conditions.js';
+import { buildInsight } from './insight.js';
+import { COMPARE_MAX, addBank, comparisonModel, removeBank, replaceBank } from './compare.js';
+import { renderComparison } from './compareui.js';
 import { TERM_COMPARE_HEADERS, termCompareRows, termComparison } from './termcompare.js';
 import { prepareGrowthSeries, prepareRankingChart } from './chartdata.js';
 import {
@@ -52,7 +57,12 @@ function syncAmountUnit() {
 }
 
 const state = {
-  dataset: null,
+  dataset: null, // evaluated dataset: base + official conditions + conditionChoices
+  baseDataset: null,
+  conditions: null, // data/product_conditions.json (null when it cannot be read)
+  conditionChoices: {}, // D24: conditional rate id → 'yes' | 'no' | 'unknown'
+  compareIds: [], // D26: 2–3 banks compared side by side
+  compareMessage: '',
   principal: DEFAULTS.principal,
   principalValid: true,
   months: DEFAULTS.months,
@@ -72,7 +82,7 @@ const BARS_TOP = 5;
 function render() {
   if (!state.dataset) return;
   const today = parseISODate(todayISO());
-  const start = resolveStartDate(state.startDateISO).date;
+  const start = resolveStartDate(state.startDateISO, todayISO()).date;
   const inputs = {
     principal: state.principalValid ? state.principal : 0,
     months: state.months,
@@ -111,23 +121,45 @@ function render() {
   $('bars-demo').classList.toggle('badge--teal', result.mode === 'research');
   $('nonranked-count').textContent = `(${result.nonRanked.length})`;
 
+  const top = result.ranked[0] ?? null;
+  // Leader at standard rates, named next to an unconfirmed conditional #1 (same engine, same inputs).
+  const standardTop = top?.conditional?.status === 'unconfirmed'
+    ? evaluateDataset(applyConditions(state.baseDataset, state.conditions, declineAll(state.conditions)), inputs).ranked[0] ?? null : null;
+
   renderFeatured($('featured'), selected, state, {
+    conditions: state.conditions,
+    standardTop,
+    tiedCount: result.ranked.filter((e) => e.rank === 1).length,
+    onCompare: selected ? () => toggleCompare(selected.bank.id, result.ranked) : null,
+    comparing: Boolean(selected) && state.compareIds.includes(selected.bank.id),
     droppedBankName: dropped?.name ?? null,
     onFollowTop: state.selectionManual && selected && selected.rank !== 1
       ? () => { state.selectionManual = false; render(); } : null,
   });
+  renderInsight($('insight'), buildInsight(selected, { inflationEnabled: state.inflationEnabled, topEntry: top }));
+  renderConditionQuestions($('condition-questions'), conditionalQuestions(state.baseDataset, state.conditions, state.months),
+    state.conditionChoices, (id, value) => {
+      state.conditionChoices[id] = value;
+      state.dataset = applyConditions(state.baseDataset, state.conditions, state.conditionChoices);
+      render();
+    });
+  renderCompareSection(result);
   // Phase 4A: the export uses exactly this evaluated result (what is on screen).
   const exportRanking = () => downloadCSV(
     csvFileName('ranking', { mode: result.mode, months: inputs.months, today }),
     rankingCSV(result, { ...inputs, inflationEnabled: state.inflationEnabled }),
   );
-  renderRanking({ head: $('ranking-head'), body: $('ranking') }, result, state, select, { onExport: exportRanking });
+  renderRanking({ head: $('ranking-head'), body: $('ranking') }, result, state, select, {
+    onExport: exportRanking, compareIds: state.compareIds, onCompare: (id) => toggleCompare(id, result.ranked),
+  });
   const barsToggle = $('bars-all');
-  const canExpand = result.ranked.length > BARS_TOP;
+  // Banks sharing the 5th place are shown together, so a tie is never cut in half.
+  const topCount = result.ranked.filter((e) => e.rank <= BARS_TOP).length;
+  const canExpand = result.ranked.length > topCount;
   barsToggle.hidden = !canExpand;
   barsToggle.setAttribute('aria-pressed', state.barsAll && canExpand ? 'true' : 'false');
-  barsToggle.textContent = state.barsAll && canExpand ? `Эхний ${BARS_TOP}` : `Бүх банк (${result.ranked.length})`;
-  const barItems = prepareRankingChart(result, state.selectedBankId, { limit: state.barsAll ? Infinity : BARS_TOP });
+  barsToggle.textContent = state.barsAll && canExpand ? `Эхний ${topCount}` : `Бүх банк (${result.ranked.length})`;
+  const barItems = prepareRankingChart(result, state.selectedBankId, { limit: state.barsAll ? Infinity : topCount });
   // More bars need more height; the top-5 view keeps the stylesheet height.
   $('ranking-chart-box').style.height = barItems.length > BARS_TOP ? `${barItems.length * 30 + 70}px` : '';
   renderRankingChart(
@@ -135,12 +167,12 @@ function render() {
     barItems,
     { onSelect: select, demo: result.mode === 'demo' ? 'DEMO өгөгдөл' : result.mode === 'research' ? 'Судлаачийн нягталсан мэдээлэл' : null },
   );
-  renderNonRanked($('nonranked'), result);
+  renderNonRanked($('nonranked'), result, { conditions: state.conditions });
 
   renderGrowthChart(
     {
       box: $('growth-chart-box'), canvas: $('growth-chart'), titleEl: $('growth-title'),
-      notesEl: $('growth-notes'), tableEl: $('growth-table'),
+      notesEl: $('growth-notes'), captionEl: $('growth-caption'), tableEl: $('growth-table'),
     },
     selected, selected ? prepareGrowthSeries(selected) : null,
     { showInflation: state.inflationEnabled },
@@ -156,6 +188,44 @@ function render() {
   renderTermCompare($('term-compare'), compare, { selectedMonths: state.months, startText, onExport: exportCompare });
   renderNetTermCharts($('term-compare').querySelector('.tc-charts'), compare, { selectedMonths: state.months });
   renderRealCharts($('real-summary'), compare, { enabled: state.inflationEnabled, startText });
+}
+
+// ---------------------------------------------------------------- bank comparison (D26)
+
+const COMPARE_ERRORS = {
+  duplicate: 'Энэ банкийг аль хэдийн сонгосон байна.',
+  unavailable: 'Энэ банк сонгосон хугацаа, дүнд харьцуулах саналгүй байна.',
+  full: `Нэг дор ${COMPARE_MAX} хүртэл банк харьцуулна. Нэгийг нь хасаад дахин нэмнэ үү.`,
+};
+
+function setCompare({ ids, error = null }) {
+  state.compareIds = ids;
+  state.compareMessage = error ? COMPARE_ERRORS[error] : '';
+  render();
+}
+
+function toggleCompare(bankId, ranked) {
+  setCompare(state.compareIds.includes(bankId)
+    ? { ids: removeBank(state.compareIds, bankId) } : addBank(state.compareIds, bankId, ranked));
+}
+
+function renderCompareSection(result) {
+  const { ranked } = result;
+  const box = $('compare-section');
+  // The section is rebuilt on every render; keyboard focus returns to the same control.
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  const focusBack = active && (active.id ? `#${active.id}` : active.dataset.slot ? '.cmp-select' : '.cmp-remove');
+  renderComparison(box, comparisonModel(result, state.compareIds), {
+    ranked, inflationEnabled: state.inflationEnabled, conditions: state.conditions, months: state.months, message: state.compareMessage,
+    actions: {
+      onAdd: (id) => setCompare(addBank(state.compareIds, id, ranked)),
+      onReplace: (oldId, newId) => setCompare(replaceBank(state.compareIds, oldId, newId, ranked)),
+      onRemove: (id) => setCompare({ ids: removeBank(state.compareIds, id) }),
+      onClear: () => setCompare({ ids: [] }),
+      onSuggest: () => setCompare({ ids: ranked.slice(0, 2).map((e) => e.bank.id) }),
+    },
+  });
+  if (focusBack) (box.querySelector(focusBack) ?? box.querySelector('select, button'))?.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- amount
@@ -258,16 +328,35 @@ function setupInflation(dataset) {
   const infl = dataset.inflation ?? {};
   const defaultPct = Number.isFinite(infl.annual_percent) ? infl.annual_percent : 0;
   state.inflationPercent = defaultPct;
-  $('inflation-note').textContent = infl.kind === 'historical_observed'
-    ? `Анхдагч утга: ${defaultPct}% — ҮСХ, ${infl.observed_period ?? ''}. Түүхэн ажиглалт, ирээдүйн таамаглал биш.`
-    : `Анхдагч утга: ${defaultPct}% — жишээ сценари, ҮСХ-ны албан CPI биш.`;
+  const official = infl.kind === 'historical_observed';
+  $('inflation-note').textContent = official
+    ? `Сүүлд нийтлэгдсэн: ${formatPercent(defaultPct, { decimals: 1 })} — ҮСХ, ${infl.observed_period ?? ''}, улсын хэмжээнд, өмнөх оны мөн үеэс. Ирээдүйн таамаглал биш.`
+    : `Анхдагч утга: ${defaultPct}% — жишээ хувилбар, ҮСХ-ны албан мэдээлэл биш.`;
+
+  const presets = [
+    ...INFLATION_PRESETS.map((value) => ({ value, label: `${value}%` })),
+    ...(official ? [{ value: defaultPct, label: `Сүүлд нийтлэгдсэн инфляц · ${defaultPct}%`, latest: true }] : []),
+  ];
+  const presetButtons = presets.map(({ value, label, latest }) => ({
+    value,
+    button: el('button', { type: 'button', class: `chip chip--small${latest ? ' chip--wide' : ''}`, 'aria-pressed': 'false', onclick: () => {
+      state.inflationPercent = value;
+      slider.value = String(value);
+      input.value = String(value);
+      showError(null);
+      sync();
+      render();
+    } }, label),
+  }));
+  $('inflation-presets').replaceChildren(...presetButtons.map((p) => p.button));
 
   const sync = () => {
     const v = state.inflationPercent;
     $('inflation-deflation').hidden = !(v < 0);
     const outside = v < INFLATION_SLIDER.min || v > INFLATION_SLIDER.max;
     $('inflation-hint').hidden = !outside;
-    $('inflation-hint').textContent = outside ? 'Гулсагчийн хүрээнээс гадуурх гараар оруулсан сценари.' : '';
+    presetButtons.forEach(({ button, value }) => button.setAttribute('aria-pressed', value === v ? 'true' : 'false'));
+    $('inflation-hint').textContent = outside ? 'Гулсагчийн хүрээнээс гадуурх гараар оруулсан хувилбар.' : '';
   };
   const showError = (msg) => {
     $('inflation-error').hidden = !msg;
@@ -320,7 +409,7 @@ function setupStartDate() {
   input.value = state.startDateISO;
 
   const apply = (value) => {
-    const { date, fallback } = resolveStartDate(value);
+    const { date, fallback } = resolveStartDate(value, todayISO());
     state.startDateISO = fallback ? todayISO() : value;
     note.hidden = !fallback;
     note.textContent = fallback ? 'Огноо хоосон эсвэл буруу тул өнөөдрийн огноогоор тооцоолж байна.' : '';
@@ -355,10 +444,11 @@ function sheetsUrlFromPage() {
  * deposits.json is the catalogue (banks, logos, tax, inflation, product conditions).
  */
 async function loadResearchData() {
-  const [catalog, sheets, sourceCheck] = await Promise.all([
+  const [catalog, sheets, sourceCheck, conditions] = await Promise.all([
     loadDataset(DATA_URL),
     loadSheetsData({ sheetsUrl: sheetsUrlFromPage(), fallbackUrl: FALLBACK_CSV_URL }),
     loadOptionalCSV(SOURCE_CHECK_URL),
+    loadConditions(CONDITIONS_URL),
   ]);
   const dataset = buildResearchDataset(catalog, sheets);
   const evidence = evidenceFor(sheets.records, sourceCheck);
@@ -381,12 +471,13 @@ async function loadResearchData() {
     evidence, evidenceCounts: evidenceCounts(evidence), evidenceMissing: sourceCheck == null, researcher,
     dashboardStatus: benchmarkDashboardStatus(dataset),
   };
+  if (!conditions) console.warn('Бүтээгдэхүүний нөхцөлийн файл уншигдсангүй:', CONDITIONS_URL);
   console.info('Өгөгдлийн эх үүсвэр:', sheets.source === 'live' ? 'Google Sheets (live)' : 'ЛОКАЛ НӨӨЦ (fallback)', sheets.url, sheets.error ?? '');
   console.info(`CSV: ${sheets.head.length} багана, ${sheets.records.length} банк, ${sheets.numeric} тоон, ${sheets.empty.length} хоосон`,
     `· шалгалт ${sheets.checks.filter((c) => c.pass === true).length}/${sheets.checks.length}`,
     `· тулгалт ${quality.bench.matched}/${quality.bench.banks}, max ${quality.bench.maxDiff} ₮`);
   window.__DASHBOARD_DATA__ = { dataset, quality }; // inspection aid for browser tests
-  return { dataset, quality };
+  return { dataset, quality, conditions };
 }
 
 /** How the dashboard engine itself treats each bank at the benchmark scenario (12 сар, 10 сая ₮). */
@@ -409,11 +500,14 @@ async function init() {
   setupStartDate();
   showLoading(chartBoxes());
   try {
-    const { dataset, quality } = await loadResearchData();
-    state.dataset = dataset;
+    const { dataset, quality, conditions } = await loadResearchData();
+    state.baseDataset = dataset;
+    state.conditions = conditions;
+    state.dataset = applyConditions(dataset, conditions, state.conditionChoices);
+    const today = parseISODate(todayISO());
     setupInflation(dataset);
-    renderHeader($('header-meta'), dataset);
-    renderDemoBanner($('demo-banner'), dataset);
+    renderHeader($('header-meta'), dataset, { today });
+    renderDemoBanner($('demo-banner'), dataset, { today, conditions });
     renderMethodology($('methodology'), dataset);
     renderFooterMeta($('site-footer-meta'), dataset);
     // Week 5 final UI: the data-quality panel is no longer shown; its checks still run (console,

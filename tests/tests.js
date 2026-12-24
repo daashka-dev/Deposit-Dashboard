@@ -24,6 +24,14 @@ import { benchmarkRows, benchmarkSummary } from '../js/benchmark.js';
 import { COMPARE_TERMS, REAL_ZERO_TOLERANCE, TERM_COMPARE_HEADERS, classifyReal, termCompareRows, termComparison } from '../js/termcompare.js';
 import { renderTermCompare } from '../js/ui.js';
 import { REAL_BAR_PX, REAL_ROW_PX, realAxis, renderRealCharts } from '../js/charts.js';
+import { INFLATION_PRESETS } from '../js/config.js';
+import { formatDateTimeUB, ulaanbaatarISO } from '../js/dates.js';
+import { freshnessLevel } from '../js/freshness.js';
+import { applyConditions, conditionRows, conditionalQuestions, declineAll, exceedsInsurance, loadConditions } from '../js/conditions.js';
+import { buildInsight } from '../js/insight.js';
+import { addBank, comparisonModel, comparisonRows, removeBank, replaceBank } from '../js/compare.js';
+import { renderComparison } from '../js/compareui.js';
+import { renderConditionQuestions, renderDemoBanner, renderHeader, renderInsight } from '../js/ui.js';
 
 // ---------------------------------------------------------------- harness
 
@@ -984,7 +992,9 @@ test('UI-1. Онцлох карт: №1 шошго, татварын дараа�
   const r = evaluateDataset(ds, inputs());
   const box = document.createElement('section');
   renderFeatured(box, r.ranked[0], { inflationEnabled: false, principalValid: true });
-  ok(box.querySelector('.feat-ribbon').textContent.includes('№1 Хамгийн ашигтай банк'), '#1 шошго');
+  // Wording changed by the UX specification 3.1 (2026-12-23).
+  ok(box.querySelector('.feat-ribbon').textContent.includes('Хамгийн өндөр цэвэр өгөөжтэй банк'), '#1 шошго');
+  ok(box.querySelector('.feat-qualify').textContent.includes('Харьцуулалтад хамрагдсан банкуудаас'), '#1 хамрах хүрээ');
   ok(!box.querySelector('.feat-infl'), 'инфляц унтраалттай үед бодит үзүүлэлт харагдахгүй');
   ok([...box.querySelectorAll('.kpi__label')].map((k) => k.textContent).join('|') === 'Жилийн хүү|Татварын дараах цэвэр өгөөж', 'KPI');
   ok(box.textContent.includes(r.ranked[0].displayNetReturn), 'цэвэр өгөөж');
@@ -996,7 +1006,7 @@ test('UI-1. Онцлох карт: №1 шошго, татварын дараа�
   const infl = box.querySelector('.feat-infl');
   ok(infl && infl.textContent.includes('Өнөөгийн худалдан авах чадвар') && infl.textContent.includes(formatMNT(r.ranked[0].offer.todayValue)), 'асаавал бодит үзүүлэлт');
   renderFeatured(box, r.ranked[1], { inflationEnabled: false, principalValid: true });
-  ok(box.querySelector('.feat-ribbon').textContent.includes('эрэмбэ №2'), '№2 банк #1 шошгогүй');
+  ok(box.querySelector('.feat-ribbon').textContent.includes('эрэмбэ №2') && !box.querySelector('.feat-qualify'), '№2 банк #1 шошгогүй');
   eq(box.querySelector('#featured-title').textContent, r.ranked[1].bank.name, 'банкны нэр холилдохгүй');
 });
 
@@ -1616,6 +1626,184 @@ test('I05-4. DOM: гараар сонгосон банкны тууз, «№1 б
   eq(box.querySelector('.feat-notice'), null, 'анхдагч дуудалтад мэдэгдэлгүй');
 });
 
+// ---------------------------------------------------------------- UX improvement 3.1–3.8 (2026-12-23, D23–D26)
+
+const condDataset = () => ({
+  ...dataset([
+    product({ id: 'pa', bank_id: 'a', name: 'Ерөнхий', payout_frequency: 'unknown', day_count_convention: null, verification_status: 'research',
+      rates: [rate(12, 'months', 14.2, { sheets_term: 'm12', verification_status: 'research' }), rate(6, 'months', 11, { sheets_term: 'm6', verification_status: 'research' })] }),
+    product({ id: 'pb', bank_id: 'b', verification_status: 'research', rates: [rate(12, 'months', 14, { sheets_term: 'm12', verification_status: 'research' })] }),
+  ]), dataset_status: 'research',
+});
+const condFile = () => ({
+  schema_version: 1,
+  insurance: { limit_mnt: 20_000_000, text: 'Хязгаар', legal_basis: 'Хууль', source_url: SRC },
+  banks: { a: {
+    product_name: 'Онлайн', min_principal_mnt: 10_000, payout: 'at_maturity', verified_at: '2026-12-23',
+    open_branch: { status: 'no', text: 'Боломжгүй' }, open_online: { status: 'yes', text: 'Боломжтой' },
+    conditional: { id: 'a-online', question: 'Онлайн?', requirement: 'онлайнаар нээх', rates: { m12: 14.2, m6: 11 }, standard: { m12: 13.2 }, standard_label: 'салбар', standard_source_url: SRC, standard_checked: '2026-12-23' },
+  } },
+});
+
+test('UX-1. Лавлагаа тооцоо: 22 сая, 12 сар, 14.2%, инфляц 13.4%', () => {
+  const o = offerFor(product({ day_count_convention: null, rates: [rate(12, 'months', 14.2)] }), { principal: 22_000_000, months: 12, start: '2026-12-23', q: 0.134 });
+  eq(o.eligibleDays, 365, 'хоног'); close(o.grossInterest, 3_124_000, 1e-6, 'нийт хүү'); close(o.tax, 312_400, 1e-6, 'татвар');
+  close(o.totalNetInterest, 2_811_600, 1e-6, 'цэвэр'); close(o.totalNominalProceeds, 24_811_600, 1e-6, 'эцсийн');
+  close(o.totalNetInterest / o.principal, 0.1278, 1e-12, 'цэвэр өгөөж');
+  close(o.todayValue, 24_811_600 / 1.134, 1e-3, 'худалдан авах чадвар'); eq(Math.round(o.realGainLoss), -120_282, 'өөрчлөлт');
+  close(o.realReturn, -0.005467, 1e-5, 'бодит');
+});
+
+test('UX-2. Эрэмбэ: яг тэнцүү → ижил байр (1,2,3,4,5,5,5,8); зөвхөн бүхэлчилсэн тэнцүү → тусдаа байр', () => {
+  const r = evaluateDataset(dataset([14.2, 14, 12.5, 12.3, 12.2, 12.2, 12.2, 12].map((v, i) => product({ id: `p${i}`, bank_id: `b${i}`, rates: [rate(12, 'months', v)] }))), inputs());
+  eq(r.ranked.map((e) => e.rank).join(), '1,2,3,4,5,5,5,8', 'байр');
+  eq(r.ranked.filter((e) => e.tied).length, 3, 'тэнцсэн'); ok(r.ranked.every((e) => !e.tieHidden), 'яг тэнцүүг «бүхэлчилсэн» гэхгүй');
+  const n = evaluateDataset(dataset([12.2001, 12.2].map((v, i) => product({ id: `p${i}`, bank_id: `b${i}`, rates: [rate(12, 'months', v)] }))), inputs());
+  eq(n.ranked.map((e) => e.rank).join(), '1,2', 'тусдаа байр'); ok(n.ranked.every((e) => e.tieHidden && !e.tied), 'бүхэлчилсний дараа ижил');
+});
+
+test('UX-3. Шинэчлэлт: 0/7/8/30/31 хоног, хоосон, ирээдүйн огноо; Улаанбаатарын өдөр', () => {
+  const at = (iso) => freshnessLevel(iso, D('2026-12-31'));
+  eq(['2026-12-31', '2026-12-24', '2026-12-23', '2026-12-01', '2026-11-30'].map((d) => at(d).level).join(), 'fresh,fresh,recheck,recheck,overdue', 'босго');
+  eq(at('2026-11-30').ageDays, 31, 'хоног');
+  eq([null, '', 'x', '2027-01-01'].map((d) => at(d).level).join(), 'unknown,unknown,unknown,unknown', 'тодорхойгүй');
+  eq(at('2026-12-01').label, 'Дахин нягтлах шаардлагатай', 'нэр');
+  eq(ulaanbaatarISO(new Date('2026-12-31T15:59:00Z')), '2026-12-31', '23:59'); eq(ulaanbaatarISO(new Date('2026-12-31T16:00:00Z')), '2027-01-01', '00:00');
+  eq(formatDateTimeUB(new Date('2026-12-31T16:05:00Z')), '2027.01.01 00:05', 'цаг');
+});
+
+test('UX-4. Болзолт хүү: тодорхойгүй / хангана / хангахгүй; стандарт хүү байхгүй бол таамаглахгүй', () => {
+  const ds = condDataset(); const before = JSON.stringify(ds); const c = condFile();
+  const run = (choice, months = 12) => evaluateDataset(applyConditions(ds, c, choice ? { 'a-online': choice } : {}), inputs({ months }));
+  const u = run().ranked[0]; eq(`${u.bank.id}:${u.conditional.status}`, 'a:unconfirmed', 'анхдагч');
+  eq(u.product.name, 'Онлайн', 'нэр нөхөгдөнө'); eq(u.product.min_principal_mnt, 10_000, 'доод дүн'); eq(u.offer.payoutAssumed, false, 'олголт мэдэгдэнэ');
+  eq(run('yes').ranked[0].conditional.status, 'confirmed', 'хангана');
+  const no = run('no'); eq(no.ranked[0].bank.id, 'b', 'стандарт хүүгээр b тэргүүлнэ');
+  const a = no.ranked.find((e) => e.bank.id === 'a'); close(a.offer.annualPercent, 13.2, 1e-9, 'нийтлэгдсэн стандарт'); eq(a.evidence.researcher, 'OFFICIAL_PAGE', 'судлаач нягталсан гэж тэмдэглэхгүй');
+  ok(!run('no', 6).ranked.some((e) => e.bank.id === 'a'), 'стандарт хүүгүй бол эрэмбэд орохгүй');
+  eq(run('no', 6).nonRanked.find((n) => n.bank.id === 'a').category, 'missing', 'шалтгаан: баталгаажаагүй');
+  eq(JSON.stringify(ds), before, 'эх dataset өөрчлөгдөхгүй');
+  eq(evaluateDataset(applyConditions(ds, null), inputs()).ranked[0].conditional, null, 'файлгүй үед ажиллана');
+  eq(conditionalQuestions(ds, c, 12).length, 1, 'асуулт'); eq(conditionalQuestions(ds, c, 24).length, 0, '24 сард асуултгүй');
+  eq(declineAll(c)['a-online'], 'no', 'бүгд хангахгүй');
+  const moved = condDataset(); moved.products[0].rates[0].annual_percent = 15;
+  eq(evaluateDataset(applyConditions(moved, c, { 'a-online': 'no' }), inputs()).ranked.some((e) => e.bank.id === 'a'), false, 'хүснэгтийн хүү өөрчлөгдвөл хуучин стандартыг ашиглахгүй');
+  eq(evaluateDataset(applyConditions(ds, c), inputs({ principal: 9_999 })).ranked.some((e) => e.bank.id === 'a'), false, 'доод дүнгээс бага');
+  eq(evaluateDataset(applyConditions(ds, c), inputs({ principal: 10_000 })).ranked.some((e) => e.bank.id === 'a'), true, 'доод дүнтэй тэнцүү');
+});
+
+test('UX-5. Нөхцөлийн жагсаалт: мэдэгдэж буй / санал болгодоггүй / баталгаажаагүй ялгаатай; даатгалын хязгаар', () => {
+  const c = condFile(); const r = evaluateDataset(applyConditions(condDataset(), c), inputs());
+  const rows = (id) => new Map(conditionRows(r.ranked.find((e) => e.bank.id === id), c).map((x) => [x.key, x]));
+  const a = rows('a'); eq([a.get('online').kind, a.get('branch').kind, a.get('early').kind].join(), 'known,no,unknown', 'төрөл');
+  eq(a.get('early').value, 'Мэдээлэл баталгаажаагүй', 'үл мэдэгдэх');
+  const b = rows('b'); ok(b.get('min').kind === 'unknown' && b.get('online').kind === 'unknown', 'нөхцөлгүй банк');
+  ok([...a.values(), ...b.values()].every((x) => x.label && x.value), 'хоосон мөргүй');
+  eq(exceedsInsurance(r.ranked[0].offer, c), true, '22 сая > 20 сая');
+  const small = evaluateDataset(applyConditions(condDataset(), c), inputs({ principal: 1_000_000 }));
+  eq(exceedsInsurance(small.ranked[0].offer, c), false, '1 сая');
+});
+
+test('UX-6. Тайлбар: инфляц унтраалттай, эерэг, сөрөг, тэг; дүн хөдөлгүүртэй ижил', () => {
+  const ds = twoBankDataset(); const at = (q, i = 0) => { const r = evaluateDataset(ds, inputs({ inflation: q })); return [r.ranked[i], r.ranked[0]]; };
+  const [e, top] = at(0.1);
+  eq(buildInsight(null), null, 'саналгүй'); eq(buildInsight(e, { topEntry: top }).tone, 'neutral', 'унтраалттай');
+  const pos = buildInsight(e, { inflationEnabled: true, topEntry: top }); eq(pos.tone, 'positive', 'эерэг');
+  ok(pos.lines.join(' ').includes(formatMNT(e.offer.todayValue)), 'өнөөгийн үнэ цэн');
+  const [ne] = at(0.3); const neg = buildInsight(ne, { inflationEnabled: true }); eq(neg.tone, 'negative', 'сөрөг');
+  ok(neg.lines.join(' ').includes('Банк таны үндсэн мөнгөнөөс хасна гэсэн үг биш'), 'үндсэн мөнгөний тайлбар');
+  const [z] = at(netReturnOf(e.offer)); eq(buildInsight(z, { inflationEnabled: true }).tone, 'zero', 'тэг');
+  const [second, first] = at(0, 1); ok(buildInsight(second, { topEntry: first }).lines.some((l) => l.includes(formatMNT(first.offer.totalNetInterest - second.offer.totalNetInterest))), '№1-тэй зөрүү');
+  ok(!/хамгийн сайн|аюулгүй|баталгаатай/i.test([...pos.lines, ...neg.lines].join()), 'амлалтгүй');
+});
+
+test('UX-7. Банк харьцуулах: 2–3 банк, давхардал, 4 дэх, боломжгүй банк, солих, хасах, зөрүү', () => {
+  const ds = dataset(['a', 'b', 'c', 'd'].map((id, i) => product({ id: `p${id}`, bank_id: id, rates: [rate(12, 'months', 14 - i)] })), { banks: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: `Банк ${id}` })) });
+  const r = evaluateDataset(ds, inputs()); const add = (ids, id) => addBank(ids, id, r.ranked);
+  let s = add([], 'a'); s = add(s.ids, 'c'); eq(s.ids.join(), 'a,c', 'хоёр банк');
+  eq(add(s.ids, 'a').error, 'duplicate', 'давхардал'); eq(add(s.ids, 'e').error, 'unavailable', 'саналгүй');
+  const two = comparisonModel(r, s.ids); close(two.difference, 22_000_000 * 0.02 * 0.9, 1e-6, 'зөрүү'); eq(two.highest[0].bank.id, 'a', 'өндөр');
+  s = add(s.ids, 'b'); eq(comparisonModel(r, s.ids).entries.length, 3, 'гурван банк'); eq(add(s.ids, 'd').error, 'full', '4 дэх');
+  eq(replaceBank(s.ids, 'c', 'd', r.ranked).ids.join(), 'a,d,b', 'солих'); eq(replaceBank(s.ids, 'c', 'a', r.ranked).error, 'duplicate', 'солихдоо давхардал');
+  eq(removeBank(s.ids, 'a').join(), 'c,b', 'хасах'); eq(comparisonModel(r, ['a']).ready, false, 'нэг банк хангалтгүй');
+  const gone = comparisonModel(r, ['a', 'e']); ok(gone.slots[1].entry === null && gone.slots[1].reason && !gone.ready, 'боломжгүй банк шалтгаантай');
+  const rows = (infl) => comparisonRows(two, { inflationEnabled: infl, conditions: null, statusOf: () => 'x' }).map((x) => x.label);
+  eq(rows(true).length - rows(false).length, 2, 'бодит мөрүүд зөвхөн инфляцтай'); ok(rows(false).includes('Хугацаанаас өмнө цуцлах'), 'нөхцөл');
+});
+
+test('UX-8. DOM: харьцуулах хэсэг хоосон/2/3 банк, үйлдэл, escape; эрэмбийн нэмэлт багана', () => {
+  const ds = twoBankDataset(); ds.banks[0].name = 'Банк <b>a</b>';
+  const r = evaluateDataset(ds, inputs({ inflation: 0.3 })); const box = document.createElement('section'); const log = [];
+  const actions = Object.fromEntries(['onAdd', 'onReplace', 'onRemove', 'onClear', 'onSuggest'].map((k) => [k, (...a) => log.push(`${k}:${a.filter((x) => typeof x === 'string').join()}`)]));
+  const draw = (ids, message = '') => renderComparison(box, comparisonModel(r, ids), { ranked: r.ranked, inflationEnabled: true, conditions: null, months: 12, actions, message });
+  draw([]); ok(box.querySelector('.empty-state') && !box.querySelector('table'), 'хоосон'); box.querySelector('#cmp-suggest').click();
+  draw(['a', 'b'], 'мэдэгдэл'); eq(box.querySelectorAll('thead th').length, 3, '2 банк'); eq(box.querySelector('b'), null, 'escape');
+  ok(box.querySelector('.cmp-diff').textContent.includes('Цэвэр хүүгийн орлогын зөрүү: '), 'зөрүү'); eq(box.querySelector('[role=status]').textContent, 'мэдэгдэл', 'status');
+  ok([...box.querySelectorAll('select, button')].every((n) => n.getAttribute('aria-label') || n.textContent.trim()), 'нэртэй удирдлага');
+  box.querySelector('.cmp-remove').click(); box.querySelector('#cmp-clear').click(); eq(log.join('|'), 'onSuggest:|onRemove:a|onClear:', 'үйлдэл');
+  draw(['a', 'c']); ok(box.textContent.includes('Харьцуулах боломжгүй'), 'боломжгүй банк');
+  const head = document.createElement('div'); const body = document.createElement('div'); let toggled = null;
+  renderRanking({ head, body }, r, { months: 12, principal: 22_000_000, selectedBankId: 'a', inflationEnabled: true }, () => {}, { compareIds: ['a'], onCompare: (id) => { toggled = id; } });
+  eq(body.querySelectorAll('thead th').length, 10, '8 + бодит + харьцуулах'); ok(body.textContent.includes(r.ranked[0].displayRealReturn), 'бодит өгөөж');
+  eq(body.querySelectorAll('.cmp-toggle[aria-pressed="true"]').length, 1, 'сонгосон'); body.querySelector('.cmp-toggle').click(); ok(toggled, 'товч');
+});
+
+test('UX-9. DOM: болзолт хүүгийн карт, асуулт; инфляцын 5/6 үзүүлэлт; тайлбар', () => {
+  const c = condFile(); const ds = condDataset(); const r = evaluateDataset(applyConditions(ds, c), inputs({ inflation: 0.134 })); const box = document.createElement('section');
+  renderFeatured(box, r.ranked[0], { inflationEnabled: true, principalValid: true, months: 12 }, { conditions: c, standardTop: r.ranked[1] });
+  ok(box.querySelector('.feat-ribbon').textContent.includes('болзолт хүүгээр'), 'тууз'); ok(box.querySelector('.feat-condition').textContent.includes('онлайнаар нээх') && box.querySelector('.feat-condition').textContent.includes('Банк b'), 'шаардлага, стандарт тэргүүн');
+  eq(box.querySelectorAll('.feat-infl__item').length, 5, '12 сар: 5 карт (T=1)'); eq(box.querySelectorAll('.cond__row').length, 10, 'нөхцөл'); ok(box.textContent.includes('Банкны албан ёсны мэдээлэл'), 'холбоос');
+  const r6 = evaluateDataset(applyConditions(ds, c), inputs({ months: 6, inflation: 0.134 })); renderFeatured(box, r6.ranked[0], { inflationEnabled: true, principalValid: true, months: 6 });
+  eq(box.querySelectorAll('.feat-infl__item').length, 6, '6 сар: жилчилсэн нэмэгдэнэ');
+  const q = document.createElement('section'); let ans = null; renderConditionQuestions(q, conditionalQuestions(ds, c, 12), {}, (id, v) => { ans = `${id}:${v}`; });
+  eq(q.querySelectorAll('fieldset input[type=radio]').length, 3, '3 сонголт'); eq(q.querySelector('input:checked').value, 'unknown', 'анхдагч'); document.body.append(q); q.querySelector('input[value=no]').click(); q.remove(); eq(ans, 'a-online:no', 'хариулт');
+  const ins = document.createElement('section'); renderInsight(ins, buildInsight(r.ranked[0], { inflationEnabled: true })); ok(ins.className.includes('insight--negative') && !ins.hidden, 'тайлбар'); renderInsight(ins, null); eq(ins.hidden, true, 'нуугдана');
+});
+
+test('UX-10. Толгой ба өгөгдлийн тайлбар: live / fallback / алдаа, шалгасан ба татсан огноо тусдаа', () => {
+  const base = { dataset_status: 'research', snapshot_at: '2026-11-25', banks: [{ id: 'a', name: 'Банк a' }], products: [], inflation: { annual_percent: 14, observed_period: '2026-11', published_at: '2026-12-08', source_url: SRC } };
+  const mk = (research) => ({ ...base, research: { terms: [12], url: SRC, loadedAt: new Date('2026-12-23T02:00:00Z'), ...research } });
+  const h = document.createElement('div'); const b = document.createElement('div'); const today = D('2026-12-23');
+  renderHeader(h, mk({ source: 'live' }), { today }); renderDemoBanner(b, mk({ source: 'live' }), { today });
+  ok(h.textContent.includes('Өгөгдлийн хүснэгттэй холбогдсон') && h.textContent.includes('28 хоногийн өмнө') && h.textContent.includes('Дахин нягтлах шаардлагатай'), 'live');
+  ok(b.textContent.includes('2026.12.23 10:00') && b.textContent.includes('2026.12.08') && b.textContent.includes('2026-11'), 'огноонууд тусдаа');
+  renderHeader(h, mk({ source: 'fallback', error: 'HTTP 404' }), { today }); renderDemoBanner(b, mk({ source: 'fallback', error: 'HTTP 404' }), { today });
+  ok(h.textContent.includes('Нөөц өгөгдөл ашиглаж байна') && b.querySelector('.banner-fallback').textContent.includes('HTTP 404'), 'fallback');
+  renderHeader(h, { ...mk({ source: 'live' }), snapshot_at: null }, { today }); ok(h.textContent.includes('Шалгасан огноо тодорхойгүй'), 'огноогүй');
+});
+
+test('UX-11. Инфляцын бэлэн утга бүр эрэмбийг өөрчлөхгүй; CSV болзол, бодит утга', () => {
+  eq(INFLATION_PRESETS.join(), '0,8,12.9,13.4,15', 'утгууд'); const ds = twoBankDataset(); const order = (q) => evaluateDataset(ds, inputs({ inflation: q / 100 })).ranked.map((e) => e.bank.id + e.displayNetReturn).join();
+  ok(INFLATION_PRESETS.every((q) => isValidInflation(q / 100) && order(q) === order(0)), 'эрэмбэ тогтмол');
+  const zero = evaluateDataset(ds, inputs({ inflation: 0 })).ranked[0]; close(zero.offer.realReturn, zero.netReturn, 1e-12, '0% → бодит = цэвэр');
+  const inp = inputs({ inflation: 0.134 }); const r = evaluateDataset(applyConditions(condDataset(), condFile()), inp); const csv = rankingCSV(r, { ...inp, inflationEnabled: true });
+  ok(csv.includes('Болзолт хүүгийн нөхцөл') && csv.includes('онлайнаар нээх: хангах эсэх тодорхойгүй'), 'болзол'); ok(csv.includes(`${Math.round(r.ranked[0].offer.realGainLoss)}`), 'бодит дүн');
+});
+
+test('UX-12. Дүн ба огноо: 0, маш бага/их; өндөр жил, сарын төгсгөл', () => {
+  const ds = twoBankDataset(); eq(evaluateDataset(ds, inputs({ principal: 0 })).ranked.length, 0, '0 ₮ эрэмбэгүй');
+  for (const p of [1, 999, 1e12]) { const e = evaluateDataset(ds, inputs({ principal: p })).ranked[0]; close(e.offer.totalNominalProceeds, p + e.offer.totalNetInterest, p * 1e-12 + 1e-9, `${p}`); }
+  const act = product({ day_count_convention: null, rates: [1, 12, 24].map((m) => rate(m, 'months', 12)) });
+  eq(offerFor(act, { principal: 1e6, months: 12, start: '2027-12-23' }).eligibleDays, 366, 'өндөр жил'); eq(offerFor(act, { principal: 1e6, months: 1, start: '2027-01-31' }).eligibleDays, 28, '1/31 → 2/28');
+});
+
+async function uxDataCheck() {
+  const name = 'UX-13. Бодит өгөгдөл: нөхцөлийн файл бүрэн, хүснэгтийн хүүтэй таарна, 12 сарын болзолт/стандарт тэргүүн, бүх хугацаа';
+  try {
+    const [catalog, c, sheets] = await Promise.all([fetch('../data/deposits.json', { cache: 'no-store' }).then((r) => r.json()), loadConditions('../data/product_conditions.json'), loadSheetsData({ sheetsUrl: '', fallbackUrl: '../data/clean/rates_clean.csv' })]);
+    ok(c, 'файл уншигдсан'); eq(await loadConditions('../data/no-such-file.json'), null, 'байхгүй файл → null');
+    const ds = buildResearchDataset(catalog, sheets); const day = D('2026-12-23');
+    const run = (choices, months = 12, principal = 22_000_000) => evaluateDataset(applyConditions(ds, c, choices), inputs({ months, principal, today: day, startDate: day }));
+    eq(Object.keys(c.banks).every((id) => ds.banks.some((b) => b.id === id)), true, 'банкны ID');
+    for (const [id, b] of Object.entries(c.banks)) if (b.conditional) for (const [k, v] of Object.entries(b.conditional.rates)) ok(ds.products.some((p) => p.bank_id === id && p.rates.some((r) => r.sheets_term === k && r.annual_percent === v)), `${id}.${k} хүснэгттэй таарна`);
+    eq(run({}).ranked.map((e) => e.rank).join(), '1,2,3,4,5,5,5,8', 'байр'); eq(run({}).ranked[0].conditional.status, 'unconfirmed', '№1 болзолт');
+    eq(run(declineAll(c)).ranked[0].bank.id, 'arig', 'болзолгүй тэргүүн');
+    for (const m of [1, 3, 6, 9, 12, 18, 24]) { const r = run({}, m); eq(r.ranked.length + r.nonRanked.length, 12, `${m} сар: 12 банк`); }
+    eq(catalog.inflation.observed_period, '2026-11', 'инфляцын үе'); eq(catalog.inflation.annual_percent, 14, 'инфляц');
+    results.push({ name, ok: true });
+  } catch (e) { results.push({ name, ok: false, message: e.message }); }
+}
+
 function report() {
   const passed = results.filter((r) => r.ok).length;
   const summary = document.getElementById('summary');
@@ -1632,4 +1820,4 @@ function report() {
   document.title = `${passed}/${results.length} — Тест`;
 }
 
-demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(w5DataCheck).then(w6DataCheck).then(report);
+demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(w5DataCheck).then(w6DataCheck).then(uxDataCheck).then(report);

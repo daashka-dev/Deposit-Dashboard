@@ -95,6 +95,8 @@ export function evaluateProduct(product, ctx) {
     sourceTerm: sourceTermLabel(rate),
     // D18: per-cell source evidence (PASS / PARTIAL / NOT VERIFIED) of a Sheets rate, if any.
     evidence: rate.evidence ?? null,
+    // D24: conditional (bonus) rate and the user's answer, if any.
+    conditional: rate.conditional ?? null,
     flags: {
       demo: mode === 'demo',
       research: mode === 'research',
@@ -119,6 +121,9 @@ export function evaluateProduct(product, ctx) {
 export function netReturnOf(offer) {
   return offer.principal > 0 ? offer.totalNetInterest / offer.principal : NaN;
 }
+
+/** Net returns this close (fraction) differ only by floating-point noise: genuinely equal. */
+export const TIE_EPSILON = 1e-12;
 
 /**
  * D17: ranking (and the per-bank best product, D14 P2-C) is by net return after
@@ -174,14 +179,18 @@ export function evaluateDataset(dataset, inputs) {
 
   ranked.sort(compareEntries);
   ranked.forEach((entry, i) => {
-    entry.rank = i + 1;
     entry.netReturn = netReturnOf(entry.offer);
+    // Competition ranking (1, 2, 2, 4): only genuinely equal full-precision values share a rank.
+    const prev = ranked[i - 1];
+    const equal = i > 0 && Math.abs(prev.netReturn - entry.netReturn) <= TIE_EPSILON;
+    entry.rank = equal ? prev.rank : i + 1;
+    if (equal) { entry.tied = true; prev.tied = true; }
     entry.displayNetReturn = formatPercentFromFraction(entry.netReturn);
     entry.displayRealReturn = formatPercentFromFraction(entry.offer.realReturn, { signed: true });
   });
-  // Indicate ties hidden by display rounding (PROJECT_SPEC interaction contract 6).
+  // Values equal only after display rounding keep separate ranks and are marked (PROJECT_SPEC 6).
   for (let i = 1; i < ranked.length; i += 1) {
-    if (ranked[i].displayNetReturn === ranked[i - 1].displayNetReturn) {
+    if (ranked[i].rank !== ranked[i - 1].rank && ranked[i].displayNetReturn === ranked[i - 1].displayNetReturn) {
       ranked[i].tieHidden = true;
       ranked[i - 1].tieHidden = true;
     }

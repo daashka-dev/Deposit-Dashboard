@@ -1,13 +1,15 @@
 // DOM rendering. All dynamic text goes through textContent (never innerHTML).
 
 import { TERM_DAY_MAP, TAX_RATE } from './config.js';
-import { formatDateMN, parseObservedDate } from './dates.js';
+import { formatDateMN, formatDateTimeUB, parseObservedDate } from './dates.js';
 import { formatMNT, formatPercent, formatPercentFromFraction } from './format.js';
 import { CATEGORY } from './ranking.js';
 import { bankLogo } from './banklogos.js';
+import { freshnessLevel } from './freshness.js';
+import { conditionRows, exceedsInsurance } from './conditions.js';
 
 /** Logo + bank name on one aligned row (name stays the text label). */
-const bankName = (bank, size, nameNode) => el(size >= 40 ? 'div' : 'span', { class: `bank-name bank-name--${size}` },
+export const bankName = (bank, size, nameNode) => el(size >= 40 ? 'div' : 'span', { class: `bank-name bank-name--${size}` },
   bankLogo(bank, { size, eager: size >= 40 }), nameNode);
 
 // ---------------------------------------------------------------- helpers
@@ -56,7 +58,7 @@ export function icon(name, cls = 'icon') {
 }
 
 /** Only http(s) links are rendered as anchors. */
-function safeLink(url, label) {
+export function safeLink(url, label) {
   try {
     const u = new URL(url);
     if (u.protocol === 'https:' || u.protocol === 'http:') {
@@ -66,10 +68,10 @@ function safeLink(url, label) {
   return el('span', {}, label);
 }
 
-/** «CSV татах» action placed at the end of a section heading (Phase 4A). */
+/** «Хүснэгт татах (CSV)» action placed at the end of a section heading (Phase 4A). */
 const exportButton = (label, onExport) => onExport && el('button', {
   type: 'button', class: 'btn btn--ghost section__action', 'aria-label': label, onclick: onExport,
-}, 'CSV татах');
+}, 'Хүснэгт татах (CSV)');
 
 /** D18: the chosen chip has no column in the Sheets table (1, 9, 18 сар) — never filled from old rates. */
 const researchGap = (state) => {
@@ -77,7 +79,7 @@ const researchGap = (state) => {
   return Boolean(r && !r.terms.includes(state.months));
 };
 
-const badge = (text, variant = 'warn', title) => el('span', { class: `badge badge--${variant}`, title }, text);
+export const badge = (text, variant = 'warn', title) => el('span', { class: `badge badge--${variant}`, title }, text);
 
 const signClass = (v) => (v > 0 ? 'is-positive' : v < 0 ? 'is-negative' : '');
 const signArrow = (v) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '');
@@ -95,14 +97,27 @@ function observedText(observedAt) {
   return d ? formatDateMN(d) : 'тодорхойгүй';
 }
 
+/** D19/D24: who checked the rate, in words. */
+export function rateStatusText(entry) {
+  const f = entry.flags;
+  if (f.demo) return 'DEMO';
+  if (!f.research) return 'Баталгаажсан';
+  if (entry.evidence?.researcher === 'VERIFIED') return 'Судлаач нягталсан';
+  if (entry.evidence?.researcher === 'OFFICIAL_PAGE') return 'Албан хуудаснаас авсан, судлаач нягтлаагүй';
+  return 'Дахин нягтлах шаардлагатай';
+}
+
+const isConditional = (entry) => Boolean(entry.conditional) && entry.conditional.status !== 'declined';
+
 export function entryBadges(entry) {
   const f = entry.flags;
   return [
     f.demo && badge('DEMO', 'demo'),
     f.research && (entry.evidence?.researcher === 'VERIFIED'
-      ? badge('Судлаач нягталсан', 'teal', entry.evidence.researcherNote ?? 'Судлаач банкны албан ёсны эх сурвалжаас нягталсан (D19)')
-      : badge('Дахин нягтлах шаардлагатай', 'warn', entry.evidence?.researcherNote ?? 'Судлаачийн нягталтын бүртгэл алга (D19)')),
-    entry.evidence && entry.evidence.result !== 'PASS' && badge(`Автомат нотолгоо: ${entry.evidence.result}`, 'warn', `Файл-нотолгооны автомат шалгалт (rates_raw.csv-тэй тулгасан), судлаачийн нягталтаас тусдаа: ${entry.evidence.note ?? ''}`),
+      ? badge('Судлаач нягталсан', 'teal', entry.evidence.researcherNote ?? 'Судлаач банкны албан ёсны эх сурвалжаас нягталсан')
+      : badge(rateStatusText(entry), 'warn', entry.evidence?.researcherNote ?? 'Судлаачийн нягталтын бүртгэл алга')),
+    isConditional(entry) && badge('Болзолт хүү', 'warn', `Шаардлага: ${entry.conditional.requirement}`),
+    entry.evidence?.result && entry.evidence.result !== 'PASS' && badge(`Автомат нотолгоо: ${entry.evidence.result}`, 'warn', `Файл-нотолгооны автомат шалгалт (rates_raw.csv-тэй тулгасан), судлаачийн нягталтаас тусдаа: ${entry.evidence.note ?? ''}`),
     f.mapped && badge('≈ тааруулсан', 'warn', `${entry.sourceTerm} → ${entry.match.months} сар`),
     f.monthRange && badge('Сарын интервал', 'warn', `${entry.sourceTerm} → ${entry.match.months} сар`),
     f.amountBonus && badge(`+${entry.offer.bonusPercent}% дүнгийн нэмэгдэл`, 'warn', 'Банкны зарласан дүнгийн шатлалын нэмэлт хүү'),
@@ -115,30 +130,27 @@ export function entryBadges(entry) {
 // ---------------------------------------------------------------- header & banner
 
 const STATUS_TEXT = { verified: 'Баталгаажсан', demo: 'DEMO', needs_verification: 'Баталгаажуулалт шаардлагатай', research: 'Судлаач нягталсан' };
-const SOURCE_TEXT = { live: 'Google Sheets (live)', fallback: 'Локал нөөц CSV (fallback)' };
+const SOURCE_TEXT = { live: 'Өгөгдлийн хүснэгттэй холбогдсон', fallback: 'Нөөц өгөгдөл ашиглаж байна' };
 
 /**
  * Header pill: data update date and verification status, both read from the
  * dataset (never hard-coded). Status counts banks with at least one verified
  * product. Inflation is not shown in the header.
  */
-export function renderHeader(container, dataset) {
+export function renderHeader(container, dataset, { today = null } = {}) {
   const snapshot = parseObservedDate(dataset.snapshot_at);
   const isDemo = dataset.dataset_status === 'demo';
   if (dataset.dataset_status === 'research') {
     // D18/D19: the researcher's manual check is the status; any value changed since the verified
     // snapshot is flagged for re-checking. The source (live / fallback) is always named.
+    // D23: the age of the check is shown apart from the connection to the data table.
     const src = SOURCE_TEXT[dataset.research?.source] ?? 'тодорхойгүй';
-    const rs = dataset.research?.researcher;
-    const allChecked = Boolean(rs) && rs.VERIFIED > 0 && rs.RECHECK === 0;
+    const fresh = today ? freshnessLevel(dataset.snapshot_at, today) : null;
     const items = [
-      ['Хүүг сүүлд шалгасан:', snapshot ? formatDateMN(snapshot) : 'тодорхойгүй', 'header-pill__main'],
-      ['Төлөв:', allChecked ? `Судлаач нягталсан · ${src}` : `Судлаач нягталсан, ${rs?.RECHECK ?? '?'} утга дахин нягтлах · ${src}`,
-        allChecked ? 'is-ok' : 'is-warn'],
-    ];
-    const range = rs?.from ? `${rs.from}${rs.to && rs.to !== rs.from ? `…${rs.to}` : ''}` : 'тодорхойгүй';
-    container.closest('.header-pill')?.setAttribute('title',
-      `Судлаач банкны албан ёсны эх сурвалжаас гараар нягталсан: ${range} · ${rs?.VERIFIED ?? 0} утга нягталсан, ${rs?.RECHECK ?? 0} дахин нягтлах · Эх үүсвэр: ${src}`);
+      ['Хүүг сүүлд шалгасан:', snapshot ? `${formatDateMN(snapshot)}${fresh?.ageText ? ` · ${fresh.ageText}` : ''}` : 'тодорхойгүй', 'header-pill__main'],
+      fresh && ['Хүүгийн мэдээлэл:', fresh.label, fresh.level === 'fresh' ? 'is-ok' : fresh.level === 'overdue' ? 'is-bad' : 'is-warn'],
+      ['Холболт:', src, dataset.research?.source === 'live' ? '' : 'is-warn'],
+    ].filter(Boolean);
     container.replaceChildren(
       ...items.map(([k, v, cls]) => el('div', { class: `header-pill__item ${cls}`.trim() }, el('dt', { text: k }), el('dd', { text: v }))));
     return;
@@ -157,24 +169,42 @@ export function renderHeader(container, dataset) {
     ...items.map(([k, v, cls]) => el('div', { class: `header-pill__item ${cls}`.trim() }, el('dt', { text: k }), el('dd', { text: v }))));
 }
 
-export function renderDemoBanner(container, dataset) {
+export function renderDemoBanner(container, dataset, { today = null, conditions = null } = {}) {
   if (dataset.dataset_status === 'research') {
-    // D18/D19: permanent information banner (teal). Live vs fallback and values to re-check stay visible.
+    // D18/D19/D23: what was checked, when, and by whom. The download time, the check date, the
+    // inflation period and its publication date are separate facts and are listed separately.
     const r = dataset.research ?? {};
     const rs = r.researcher;
+    const fresh = today ? freshnessLevel(dataset.snapshot_at, today) : null;
+    const isoMN = (iso) => { const d = parseObservedDate(iso); return d ? formatDateMN(d) : 'тодорхойгүй'; };
+    const range = rs?.from ? `${isoMN(rs.from)}${rs.to && rs.to !== rs.from ? `–${isoMN(rs.to)}` : ''}` : isoMN(dataset.snapshot_at);
+    const infl = dataset.inflation ?? {};
+    const rechecks = Object.entries(conditions?.banks ?? {}).map(([id, c]) => ({ name: dataset.banks.find((x) => x.id === id)?.name ?? id, ...c.recheck }));
+    const names = (result) => rechecks.filter((x) => x.result === result).map((x) => `${x.name}${x.text ? ` (${x.text})` : ''}`).join('; ');
+    const row = (k, ...v) => el('div', { class: 'facts__row' }, el('dt', { text: k }), el('dd', {}, v));
     container.hidden = false;
     container.classList.add('demo-banner--info');
-    container.replaceChildren(
-      badge('НЯГТАЛСАН', 'teal'),
-      el('div', {},
+    container.replaceChildren(el('div', { class: 'data-note' },
+      el('p', {},
         el('strong', { text: 'Судлаачийн нягталсан мэдээлэл. ' }),
-        'Банкуудын албан ёсны эх сурвалжаас нягталсан хадгаламжийн хүүгийн мэдээлэл. ',
-        r.source === 'live'
-          ? 'Эх үүсвэр: Google Sheets.'
-          : el('strong', { class: 'banner-fallback', text: `Эх үүсвэр: локал нөөц файл ${r.url ?? ''} (fallback) — Google Sheets-ээс татаж чадсангүй${r.error ? ` (${r.error})` : ''}.` }),
+        `Банкуудын хүүг албан ёсны хуудаснаас ${range}-нд гараар шалгасан${fresh?.ageDays > 0 ? `, түүнээс хойш ${fresh.ageDays} хоног өнгөрсөн тул хүү өөрчлөгдсөн байж болно` : ''}. `,
+        r.source !== 'live' && el('strong', { class: 'banner-fallback', text: `Онлайн хүснэгтээс уншиж чадсангүй — төсөлд хадгалсан нөөц өгөгдөл (fallback) ашиглаж байна${r.error ? ` (${r.error})` : ''}. ` }),
+        !conditions && el('strong', { class: 'banner-recheck', text: 'Бүтээгдэхүүний нөхцөлийн мэдээлэл уншигдсангүй: зарим хүү нэмэлт шаардлагатай (болзолт) байж болно. ' }),
         rs && rs.RECHECK > 0 && el('strong', { class: 'banner-recheck',
-          text: ` ${rs.RECHECK} утга нягталсан snapshot-оос өөрчлөгдсөн эсвэл нягталтын бүртгэлгүй — дахин нягтлах шаардлагатай (${rs.recheck.join(', ')}).` })),
-    );
+          text: `${rs.RECHECK} утга нягталсан хувилбараас өөрчлөгдсөн эсвэл нягталтын бүртгэлгүй — дахин нягтлах шаардлагатай (${rs.recheck.join(', ')}).` })),
+      el('details', { class: 'data-facts' },
+        el('summary', {}, 'Өгөгдлийн огноо ба эх сурвалж'),
+        el('dl', { class: 'facts' },
+          row('Хүүг шалгасан огноо', `${range}${fresh?.ageDays != null ? ` · сүүлийнхээс ${fresh.ageDays} хоног · ${fresh.label}` : ''}`),
+          row('Хүснэгтээс татсан цаг', r.loadedAt ? `${formatDateTimeUB(r.loadedAt)} (Улаанбаатарын цаг). Хүүг банкнаас дахин шалгасан гэсэн үг биш.` : 'тодорхойгүй'),
+          row('Хүүгийн эх үүсвэр', r.source === 'live' ? safeLink(r.url, 'Судалгааны өгөгдлийн хүснэгт (Google Sheets)') : `Нөөц файл ${r.url ?? ''}`),
+          rechecks.length > 0 && row(`Албан хуудастай автоматаар тулгасан · ${isoMN(conditions.checked_at)}`,
+            `Таарсан: ${rechecks.filter((x) => x.result === 'match').length} банк.`,
+            names('mismatch') && el('span', { class: 'facts__warn', text: ` Зөрсөн: ${names('mismatch')}.` }),
+            names('unreachable') && ` Шалгаж чадаагүй: ${names('unreachable')}.`),
+          row('Инфляцын хугацаа', `${infl.observed_period ?? 'тодорхойгүй'} · ${formatPercent(infl.annual_percent)} · улсын хэрэглээний үнийн индекс, өмнөх оны мөн үеэс`),
+          row('Инфляц нийтэлсэн огноо', `${infl.published_at ? isoMN(infl.published_at) : 'тодорхойгүй'} · `, safeLink(infl.source_url, 'Үндэсний статистикийн хороо'))),
+        el('p', { class: 'field__hint', text: '0–7 хоног: шинээр нягталсан · 8–30 хоног: дахин нягтлах шаардлагатай · 30-аас дээш: хугацаа хэтэрсэн. Энэ нь шалгалтын насыг заах бөгөөд хүү хүчинтэй эсэхийн баталгаа биш.' }))));
     return;
   }
   container.classList.remove('demo-banner--info');
@@ -202,7 +232,7 @@ function assumptionLabels(entry) {
   const f = entry.flags;
   return [
     f.demo && 'DEMO',
-    f.research && (entry.evidence?.researcher === 'VERIFIED' ? 'Судлаач нягталсан' : 'Дахин нягтлах шаардлагатай'),
+    f.research && rateStatusText(entry),
     f.mapped && '≈ тааруулсан',
     f.monthRange && 'Сарын интервал',
     f.amountBonus && `+${formatPercent(entry.offer.bonusPercent)} дүнгийн нэмэгдэл`,
@@ -219,16 +249,18 @@ function assumptionLabels(entry) {
  * Cash flows (D6), assumptions, dates and the official source are kept in the
  * collapsed «Нөхцөл ба эх сурвалж» section.
  */
-export function renderFeatured(container, entry, state, { droppedBankName = null, onFollowTop = null } = {}) {
+export function renderFeatured(container, entry, state, {
+  droppedBankName = null, onFollowTop = null, conditions = null, standardTop = null, tiedCount = 1, onCompare = null, comparing = false,
+} = {}) {
   if (!entry) {
     container.replaceChildren(
       el('h2', { id: 'featured-title', class: 'panel__title', text: 'Сонгосон банк' }),
       el('div', { class: 'empty-state' },
         el('strong', { text: !state.principalValid ? 'Хадгаламжийн дүнгээ оруулна уу'
-          : researchGap(state) ? 'Энэ хугацаанд Sheets-д хүү бүртгэгдээгүй' : 'Эрэмбэлэх санал алга' }),
+          : researchGap(state) ? 'Энэ хугацаанд хүү бүртгэгдээгүй' : 'Эрэмбэлэх санал алга' }),
         state.principalValid
           ? researchGap(state)
-            ? `Google Sheets-ийн судалгааны хүснэгтэд ${state.months} сарын хүү байхгүй (зөвхөн ${state.dataset.research.terms.join(', ')} сар). Хуучин хүүгээр нөхөхгүй.`
+            ? `Судалгааны хүснэгтэд ${state.months} сарын хүү байхгүй (зөвхөн ${state.dataset.research.terms.join(', ')} сар). Таамгаар эсвэл хуучин хүүгээр нөхөхгүй.`
             : 'Сонгосон хугацаа, дүнгийн нөхцөлд тохирох санал олдсонгүй. Доорх «Эрэмбэд ороогүй банкууд» хэсгээс шалтгааныг харна уу.'
           : 'Дүн 0 эсвэл буруу үед өгөөж тооцох боломжгүй.'),
     );
@@ -246,25 +278,25 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
   if (entry.flags.demo) notes.push('DEMO өгөгдөл — хүүг албан хуудаснаас дахин шалгаагүй.');
   if (entry.flags.research) {
     notes.push(entry.evidence?.researcher === 'VERIFIED'
-      ? `Судлаачийн нягталсан мэдээлэл (D18, D19): хүүг Google Sheets-ийн clean хуудаснаас авсан; ${entry.evidence.researcherNote}.`
-      : `Дахин нягтлах шаардлагатай (D19): ${entry.evidence?.researcherNote ?? 'судлаачийн нягталтын бүртгэл алга'}.`);
-    if (entry.evidence) notes.push(`Автомат файл-нотолгоо (${entry.match.months} сар, судлаачийн нягталтаас тусдаа): ${entry.evidence.result} — ${entry.evidence.note}`);
-    notes.push(entry.product.conditions_from
-      ? 'Бүтээгдэхүүний нөхцөл (доод дүн, хүү олгох хэлбэр) нь ижил эх сурвалжийн холбоостой deposits.json бүтээгдэхүүнээс авсан.'
-      : 'Sheets-ийн эх сурвалж deposits.json-ийн бүтээгдэхүүнтэй таарахгүй тул нөхцөлийг тодорхойгүй гэж үзсэн (доод дүн, хүү олгох хэлбэр).');
+      ? `Судлаачийн нягталсан мэдээлэл: хүүг судалгааны хүснэгтээс (Google Sheets) авсан; ${entry.evidence.researcherNote}.`
+      : `${rateStatusText(entry)}: ${entry.evidence?.researcherNote ?? 'судлаачийн нягталтын бүртгэл алга'}.`);
+    if (entry.evidence?.result) notes.push(`Автомат файл-нотолгоо (${entry.match.months} сар, судлаачийн нягталтаас тусдаа): ${entry.evidence.result} — ${entry.evidence.note}`);
     if (entry.product.sheets_note) notes.push(`Судлаачийн тэмдэглэл: ${entry.product.sheets_note}`);
   }
   if (entry.flags.mapped) notes.push(`Банк «${entry.sourceTerm}» гэж зарласан; тогтсон хүснэгтээр ${entry.match.months} сар (${TERM_DAY_MAP[entry.match.months]} өдөр) гэж тааруулсан (≈ тааруулсан).`);
   if (entry.flags.monthRange) notes.push(`Банк «${entry.sourceTerm}» хугацааны интервалд нэг хүү зарласан; ${entry.match.months} сар энэ интервалд багтана.`);
   if (entry.flags.amountBonus) notes.push(`Үндсэн хүү ${formatPercent(o.baseAnnualPercent)} + дүнгийн шатлалын нэмэгдэл ${formatPercent(o.bonusPercent)} (банкны хуудсанд зарласнаар). Харилцагчийн түвшин, тохиролцоот нэмэгдлийг тооцоогүй.`);
   if (entry.flags.illustrative) notes.push('Жишээ тооцоо (ACT/365): банкны хүү тооцох арга тодорхойгүй тул ACT/365-аар тооцсон. Банкны бодит төлбөрөөс зөрж болно.');
+  if (isConditional(entry)) notes.push(`Болзолт хүү: ${entry.conditional.requirement} тохиолдолд ${formatPercent(entry.conditional.conditionalPercent)}${entry.conditional.standardPercent != null ? `, эс бөгөөс ${formatPercent(entry.conditional.standardPercent)}` : ''}.`);
+  if (entry.conditional?.status === 'declined') notes.push('Таны сонголтоор болзолт хүүг тооцоогүй, банкны зарласан стандарт хүүгээр тооцсон.');
   if (entry.product.min_principal_mnt == null && !entry.flags.demo && !entry.flags.research) notes.push('Банк доод үлдэгдлийг хуудсандаа заагаагүй — дүнгийн нөхцөлийг банкнаас тодруулна уу.');
   if (o.payoutAssumed) notes.push('Хүү олгох хэлбэр тодорхойгүй — хүүг хугацааны эцэст нэг удаа олгоно гэж тооцсон.');
   if (monthly) notes.push('Сар бүр олгосон хүүг дахин хадгаламжид оруулахгүй, нийлмэл болгохгүй гэж тооцсон.');
   if (o.scheduleIllustrative) notes.push('Сар бүрийн төлбөрийн огноог жишээ байдлаар тооцсон.');
   if (entry.flags.observedUnknown) notes.push('Хүүг шалгасан огноо тодорхойгүй.');
-  if (showInflation && o.inflation < 0) notes.push('Дефляцийн сценари: үнийн түвшин буурна гэж үзсэн.');
-  if (entry.tieHidden) notes.push('Цэвэр өгөөж нь өөр банктай бүхэлчлэлийн түвшинд тэнцүү харагдаж байна.');
+  if (showInflation && o.inflation < 0) notes.push('Дефляцийн хувилбар: үнийн түвшин буурна гэж үзсэн.');
+  if (entry.tieHidden) notes.push('Цэвэр өгөөж нь өөр банктай зөвхөн бүхэлчилсний дараа ижил харагдаж байна; бодит утга нь зөрүүтэй.');
+  if (entry.tied) notes.push('Цэвэр өгөөж нь өөр банктай яг тэнцүү тул эрэмбийн байраа хуваалцана.');
 
   const termText = entry.match.term_basis === 'days'
     ? `${entry.match.months} сар (${entry.match.termDays} өдөр)`
@@ -279,22 +311,17 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
     note && el('span', { class: 'kpi__note', text: note }));
   const labels = assumptionLabels(entry);
 
-  const inflationBlock = showInflation && el('div', { class: 'feat-infl', role: 'group', 'aria-label': 'Инфляцид тохируулсан үзүүлэлт' },
-    el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Жилийн инфляц' }),
-      el('span', { class: 'feat-infl__value', text: formatPercent(o.inflation * 100) })),
-    el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Өнөөгийн худалдан авах чадвар' }),
-      el('span', { class: 'feat-infl__value', text: formatMNT(o.todayValue) })),
-    el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Бодит ашиг / алдагдал' }),
-      el('span', { class: `feat-infl__value ${signClass(o.realGainLoss)}`.trim(), text: signArrow(o.realGainLoss) + formatMNT(o.realGainLoss, { signed: true }) })),
-    el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Бодит өгөөж (хугацааны нийт)' }),
-      el('span', { class: `feat-infl__value ${signClass(o.realReturn)}`.trim(), text: signArrow(o.realReturn) + formatPercentFromFraction(o.realReturn, { signed: true }) })),
-    el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Бодит өгөөж (жилчилсэн)' }),
-      el('span', { class: `feat-infl__value ${signClass(o.realAnnualized)}`.trim(), text: signArrow(o.realAnnualized) + formatPercentFromFraction(o.realAnnualized, { signed: true }) })));
+  const inflCard = (label, value, note, v = null) => el('div', { class: 'feat-infl__item' },
+    el('dt', { class: 'feat-infl__label', text: label }),
+    el('dd', { class: `feat-infl__value ${v == null ? '' : signClass(v)}`.trim(), text: (v == null ? '' : signArrow(v)) + value }),
+    note && el('dd', { class: 'feat-infl__note', text: note }));
+  const inflationBlock = showInflation && el('dl', { class: 'feat-infl', 'aria-label': 'Инфляц тооцсон үзүүлэлт' },
+    inflCard('Жилийн инфляц', formatPercent(o.inflation * 100), 'Таны сонгосон хувилбар'),
+    inflCard(periodic ? 'Хугацааны турш авах мөнгө' : 'Хугацааны эцэст авах мөнгө', formatMNT(o.totalNominalProceeds), 'Мөнгөн дүн, инфляц тооцоогүй'),
+    inflCard('Өнөөгийн худалдан авах чадвар', formatMNT(o.todayValue), 'Дээрх мөнгөний өнөөгийн үнэ цэн'),
+    inflCard('Худалдан авах чадварын өөрчлөлт', formatMNT(o.realGainLoss, { signed: true }), 'Үндсэн мөнгөтэй харьцуулахад', o.realGainLoss),
+    inflCard('Бодит өгөөж', formatPercentFromFraction(o.realReturn, { signed: true }), `${entry.match.months} сарын нийт`, o.realReturn),
+    Math.abs(o.T - 1) > 1e-9 && inflCard('Жилчилсэн бодит өгөөж', formatPercentFromFraction(o.realAnnualized, { signed: true }), 'Жилд шилжүүлэн тооцсон', o.realAnnualized));
 
   container.replaceChildren(
     el('div', { class: `feat-hero${showInflation ? ' feat-hero--infl' : ''}` },
@@ -303,9 +330,12 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
           `Таны сонгосон «${droppedBankName}» энэ хугацаа/дүнд эрэмбэд орохгүй тул эрэмбийн №1 банкийг харуулж байна. Шалтгааныг «Эрэмбэд ороогүй банкууд» хэсгээс харна уу.`),
         el('div', { class: 'feat-ribbon-row' },
           isTop
-            ? el('p', { class: 'feat-ribbon' }, icon('trophy', 'feat-ribbon__icon'), '№1 Хамгийн ашигтай банк')
+            ? el('p', { class: `feat-ribbon${isConditional(entry) ? ' feat-ribbon--conditional' : ''}` }, icon('trophy', 'feat-ribbon__icon'),
+              isConditional(entry) ? 'Хамгийн өндөр цэвэр өгөөжтэй банк · болзолт хүүгээр' : 'Хамгийн өндөр цэвэр өгөөжтэй банк')
             : el('p', { class: 'feat-ribbon feat-ribbon--selected' }, `Таны сонгосон банк · эрэмбэ №${entry.rank}`),
           onFollowTop && el('button', { type: 'button', class: 'feat-follow-top', onclick: onFollowTop }, '№1 банкийг харуулах')),
+        isTop && el('p', { class: 'feat-qualify' }, 'Харьцуулалтад хамрагдсан банкуудаас',
+          tiedCount > 1 && ` · ${tiedCount} банк ижил өгөөжтэй`),
         bankName(entry.bank, 40, el('div', { class: 'feat-name' },
           el('h2', { id: 'featured-title', class: 'featured__bank', text: entry.bank.name }),
           el('p', { class: 'featured__product', text: `${entry.product.name} · ${channelText(entry.product.channel)} · ${termText}` }))),
@@ -320,7 +350,7 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
           el('span', { class: 'sr-only', text: ' — дэлгэрэнгүйг «Нөхцөл ба эх сурвалж» хэсгээс харна уу.' }))),
       el('div', { class: 'feat-side' },
         el('div', { class: 'kpis' },
-          kpi('Жилийн хүү', formatPercent(o.annualPercent), `Нэрлэсэн · ${rateComponents(o)}${entry.sourceTerm}`),
+          kpi('Жилийн хүү', formatPercent(o.annualPercent), `Банкны зарласан · ${rateComponents(o)}${entry.sourceTerm}`),
           kpi('Татварын дараах цэвэр өгөөж', entry.displayNetReturn,
             `Хугацааны нийт · ${entry.match.months} сар`, 'is-positive')),
         el('div', { class: 'feat-total' },
@@ -332,7 +362,10 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
               ? `Хүүг ${interimCount + 1} удаа олгоно, үндсэн мөнгийг хугацааны эцэст`
               : 'Үндсэн мөнгө + цэвэр хүүгийн орлого',
           })),
-        inflationBlock)),
+        conditionNote(entry, standardTop),
+        onCompare && el('button', { type: 'button', class: 'btn btn--ghost btn--small feat-compare', 'aria-pressed': comparing ? 'true' : 'false', onclick: onCompare },
+          comparing ? '✓ Харьцуулалтад орсон' : '+ Харьцуулалтад нэмэх'))),
+    inflationBlock || '',
 
     el('details', {
       class: 'feat-more', open: featDetailsOpen || null,
@@ -355,7 +388,7 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
             }),
             flowRow('Хугацааны эцэст олгох хүү', formatMNT(o.finalNetInterest)),
             flowRow('Нийт цэвэр хүү', formatMNT(o.totalNetInterest)),
-            flowRow('Нийт нэрлэсэн орлого', formatMNT(o.totalNominalProceeds), {
+            flowRow('Нийт авах мөнгө', formatMNT(o.totalNominalProceeds), {
               total: true, sub: 'Үндсэн дүн + нийт цэвэр хүү, дахин хөрөнгө оруулалтгүй',
             }))),
         el('div', {},
@@ -365,17 +398,49 @@ export function renderFeatured(container, entry, state, { droppedBankName = null
             flowRow('Суваг', channelText(entry.product.channel)),
             flowRow('Банкны зарласан хугацаа', entry.sourceTerm, { sub: entry.flags.mapped ? `≈ тааруулсан → ${entry.match.months} сар` : null }),
             flowRow('Хүү олгох хэлбэр', monthly ? 'Сар бүр' : 'Хугацааны эцэст', { sub: o.payoutAssumed ? 'Тодорхойгүй — жишээ таамаглал' : null }),
-            flowRow('Тооцооны арга', o.calc_status === 'bank_convention' ? `${o.convention} (банкны)` : 'Жишээ тооцоо (ACT/365)'),
+            flowRow('Тооцооны арга', o.calc_status === 'bank_convention' ? `${o.convention} (банкны)` : 'Бодит хоногоор хүү тооцох (ACT/365)', { sub: o.calc_status === 'bank_convention' ? null : 'Жишээ тооцоо — банкны арга тодорхойгүй' }),
             flowRow('Эхлэх → дуусах', `${formatDateMN(o.startDate)} → ${formatDateMN(o.maturityDate)}`, { sub: `${o.eligibleDays} хоног` }),
-            showInflation && flowRow('Бодит өгөөж (жилд шилжүүлсэн)', formatPercentFromFraction(o.realAnnualized, { signed: true }))))),
+            showInflation && flowRow('Жилд шилжүүлэн тооцсон бодит өгөөж', formatPercentFromFraction(o.realAnnualized, { signed: true }))))),
 
+      conditionsBlock(entry, conditions),
       labels.length > 0 && el('div', { class: 'badges' }, entryBadges(entry)),
       notes.length > 0 && el('ul', { class: 'notes' }, notes.map((n) => el('li', { text: n }))),
 
       el('p', { class: 'source-line' },
-        el('span', {}, 'Эх сурвалж: ', entry.sourceUrl ? safeLink(entry.sourceUrl, 'Банкны албан хуудас') : 'байхгүй'),
-        el('span', { text: `Ажигласан огноо: ${observedText(entry.observedAt)}` })))),
+        el('span', {}, 'Эх сурвалж: ', entry.sourceUrl ? safeLink(entry.sourceUrl, 'Банкны албан ёсны мэдээлэл') : 'байхгүй'),
+        el('span', { text: `Хүүг шалгасан огноо: ${observedText(entry.observedAt)}` })))),
   );
+}
+
+/** Visible qualification of a conditional rate: requirement, alternative and who leads without it. */
+function conditionNote(entry, standardTop) {
+  const c = entry.conditional;
+  if (!c) return null;
+  if (c.status === 'declined') {
+    return el('p', { class: 'feat-condition' }, el('strong', { text: 'Стандарт хүүгээр тооцсон. ' }),
+      `Болзол хангавал хүү ${formatPercent(c.conditionalPercent)} болно: ${c.requirement}.`);
+  }
+  return el('p', { class: 'feat-condition' },
+    el('strong', { text: c.status === 'confirmed' ? 'Болзолт хүү (та хангана гэж сонгосон). ' : 'Болзолт хүү. ' }),
+    `Энэ хүүг авахын тулд ${c.requirement} шаардлагатай.`,
+    c.standardPercent != null && ` Эс бөгөөс ${formatPercent(c.standardPercent)}.`,
+    c.status === 'unconfirmed' && entry.rank === 1 && standardTop && standardTop.bank.id !== entry.bank.id
+      && ` Болзолгүй хүүгээр ${standardTop.bank.name} (${formatPercent(standardTop.offer.annualPercent)}) тэргүүлнэ.`);
+}
+
+/** Compact list of product conditions; unverified values are worded, never left blank. */
+function conditionsBlock(entry, conditions) {
+  if (!conditions) return null;
+  const c = conditions.banks[entry.bank.id];
+  const ins = conditions.insurance;
+  return el('div', { class: 'cond' },
+    el('h3', { class: 'block-title', text: 'Хадгаламжийн нөхцөл' }),
+    el('dl', { class: 'cond__list' }, conditionRows(entry, conditions).map((r) => el('div', { class: `cond__row cond__row--${r.kind}` },
+      el('dt', { text: r.label }), el('dd', { text: r.value })))),
+    ins && el('p', { class: 'cond__note' },
+      exceedsInsurance(entry.offer, conditions) && el('strong', { text: `Үндсэн мөнгө, хүүгийн нийлбэр ${formatMNT(ins.limit_mnt)}-өөс их тул илүү гарсан хэсэг нь даатгалын нөхөн төлбөрт хамрагдахгүй. ` }),
+      `${ins.text} `, safeLink(ins.source_url, ins.legal_basis), '.'),
+    el('p', { class: 'cond__note', text: c?.verified_at ? `Нөхцөлийг албан хуудаснаас уншсан огноо: ${observedText(c.verified_at)}. «Мэдээлэл баталгаажаагүй» гэдэг нь хуудсанд бичээгүй гэсэн үг — боломжгүй гэсэн үг биш.` : 'Энэ банкны нөхцөлийг албан хуудаснаас баталгаажуулаагүй.' }));
 }
 
 /** Open/closed state of «Нөхцөл ба эх сурвалж», kept across re-renders (collapsed by default). */
@@ -393,13 +458,13 @@ const termBanks = (side, cls) => el('div', { class: `tc-side ${cls}` },
  */
 export function renderTermCompare(container, model, { selectedMonths, startText, onExport }) {
   const method = model.methods.length === 0 ? '—'
-    : model.methods.map((m) => (m === 'ACT/365' && model.illustrative ? 'ACT/365 (жишээ тооцоо)' : m)).join(', ');
+    : model.methods.map((m) => (m === 'ACT/365' && model.illustrative ? 'бодит хоногоор (ACT/365, жишээ тооцоо)' : m)).join(', ');
   const head = el('div', { class: 'section__head' },
     el('h2', { id: 'term-compare-title', class: 'title-with-icon' }, icon('calendar', 'title-icon'),
       el('span', { text: 'Хадгаламжийн хугацааны нэгдсэн харьцуулалт' })),
-    exportButton('CSV татах — 3, 6, 12, 24 сарын харьцуулалт', onExport));
+    exportButton('Хүснэгт татах (CSV) — 3, 6, 12, 24 сарын харьцуулалт', onExport));
   const sub = el('p', { class: 'section__sub tc-sub' },
-    `Үндсэн дүн ${formatMNT(model.principal)} · татвар ${Math.round(model.taxRate * 100)}% · тооцооллын арга ${method} · эхлэх огноо ${startText}`);
+    `Үндсэн мөнгө ${formatMNT(model.principal)} · татвар ${Math.round(model.taxRate * 100)}% · тооцооллын арга ${method} · эхлэх огноо ${startText}`);
 
   const rows = model.rows.map((r) => {
     const selected = r.months === selectedMonths;
@@ -437,7 +502,7 @@ export function renderTermCompare(container, model, { selectedMonths, startText,
         el('tbody', {}, rows))));
 
   container.replaceChildren(head, sub, charts, table,
-    el('p', { class: 'tc-note', text: 'Цэвэр орлого = 10%-ийн татварын дараах хүүгийн орлого (хугацааны нийт). Банкуудыг цэвэр орлогоор буурах дарааллаар; тэнхлэг 0-ээс эхэлнэ. Зөрүү = хамгийн өндөр − хамгийн бага. Тэнцүү орлоготой банкуудыг бүгдийг харуулна. Эрэмбэд ороогүй банк (хүү зарлаагүй, нийлмэл хүү, тусгай нөхцөл) хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
+    el('p', { class: 'tc-note', text: 'Цэвэр орлого нь 10%-ийн татварын дараах, тухайн хугацааны нийт хүү. Тэнхлэг 0-ээс эхэлнэ. Хүү зарлаагүй, нийлмэл хүүтэй эсвэл тусгай нөхцөлтэй банк хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
 }
 
 /** Open/closed state of the term-comparison table, kept across re-renders (collapsed by default). */
@@ -446,21 +511,22 @@ let termTableOpen = false;
 // ---------------------------------------------------------------- ranking
 
 /** `slots.head` receives the heading, `slots.body` the table. */
-export function renderRanking(slots, result, state, onSelect, { onExport } = {}) {
+export function renderRanking(slots, result, state, onSelect, { onExport, compareIds = [], onCompare = null } = {}) {
+  const showReal = Boolean(state.inflationEnabled);
   const isDemo = result.mode === 'demo';
   slots.head.replaceChildren(el('div', { class: 'section__head' },
     el('h2', { id: 'ranking-title', class: 'title-with-icon' }, icon('bank', 'title-icon'),
       el('span', { text: `Бүх банкны цэвэр өгөөжийн эрэмбэ (${result.ranked.length} банк)` })),
     isDemo && badge('DEMO', 'demo'),
-    result.mode === 'research' && badge('Судлаач нягталсан', 'teal', 'Судлаачийн нягталсан мэдээлэл (D18, D19)'),
+    result.mode === 'research' && badge('Судлаач нягталсан', 'teal', 'Судлаачийн нягталсан мэдээлэл'),
     el('span', { class: 'section__sub', text: `Татварын дараах цэвэр өгөөжөөр буурахаар · ${state.months} сар · ${formatMNT(state.principal)}` }),
-    exportButton('CSV татах — банкуудын эрэмбэ, одоогийн сценари', onExport)));
+    exportButton('Хүснэгт татах (CSV) — банкуудын эрэмбэ, одоогийн тооцооллын хувилбар', onExport)));
   const container = slots.body;
 
   if (result.ranked.length === 0) {
     container.replaceChildren(el('div', { class: 'empty-state' },
-      el('strong', { text: researchGap(state) ? 'Энэ хугацаанд Sheets-д хүү бүртгэгдээгүй' : 'Эрэмбэлэх санал алга' }),
-      'Хуурамч ялагч гаргахгүйн тулд эрэмбийг хоосон үлдээв. Доорх «Эрэмбэд ороогүй банкууд» хэсгээс шалтгааныг харна уу.'));
+      el('strong', { text: researchGap(state) ? 'Энэ хугацаанд хүү бүртгэгдээгүй' : 'Эрэмбэлэх санал алга' }),
+      'Нөхцөл хангасан санал байхгүй тул эрэмбийг хоосон үлдээв. Доорх «Эрэмбэд ороогүй банкууд» хэсгээс шалтгааныг харна уу.'));
     return;
   }
 
@@ -482,7 +548,8 @@ export function renderRanking(slots, result, state, onSelect, { onExport } = {})
     el('span', { class: 'sr-only', text: selected ? ' (сонгосон)' : ' — сонгох' }));
     const rankCls = entry.rank <= 3 ? ` rank-row--${entry.rank}` : '';
     return el('tr', { class: `rank-row${rankCls}${selected ? ' is-selected' : ''}`, onclick: () => onSelect(entry.bank.id) },
-      el('td', { class: 'rank-cell', text: String(entry.rank) }),
+      el('td', { class: 'rank-cell', title: entry.tied ? 'Яг тэнцүү өгөөжтэй банкууд ижил байр эзэлнэ' : null },
+        String(entry.rank), entry.tied && el('span', { class: 'sr-only', text: ' (тэнцсэн)' })),
       el('td', { class: 'bank-cell', title: markText ? `${product} · ${markText}` : product },
         el('span', { class: 'bank-line' },
           selectBtn,
@@ -490,7 +557,7 @@ export function renderRanking(slots, result, state, onSelect, { onExport } = {})
             el('span', { 'aria-hidden': 'true', text: m.short }),
             el('span', { class: 'sr-only', text: ` ${m.full}` }))))),
         el('span', { class: 'sr-only', text: ` ${product}` })),
-      el('td', { class: 'num', title: `Жилийн нэрлэсэн хүү ${formatPercent(o.annualPercent)} · ${rateTitle}` },
+      el('td', { class: 'num', title: `Банкны зарласан жилийн хүү ${formatPercent(o.annualPercent)} · ${rateTitle}` },
         formatPercent(o.annualPercent),
         el('span', { class: 'sr-only', text: ` (${rateTitle})` })),
       el('td', { class: 'num', text: formatMNT(o.grossInterest) }),
@@ -499,27 +566,38 @@ export function renderRanking(slots, result, state, onSelect, { onExport } = {})
       el('td', { class: 'num num--strong', text: formatMNT(o.totalNominalProceeds) }),
       el('td', { class: 'num is-positive num--strong' },
         entry.displayNetReturn,
-        entry.tieHidden && el('span', { class: 'sr-only', text: ' (бүхэлчилсэн түвшинд тэнцүү)' }),
-        entry.tieHidden && el('span', { class: 'tie-mark', title: 'Бүхэлчилсэн түвшинд өөр банктай тэнцүү', 'aria-hidden': 'true', text: '=' })));
+        entry.tied && el('span', { class: 'sr-only', text: ' (яг тэнцүү)' }),
+        entry.tied && el('span', { class: 'tie-mark', title: 'Өөр банктай яг тэнцүү өгөөжтэй', 'aria-hidden': 'true', text: '=' }),
+        entry.tieHidden && el('span', { class: 'sr-only', text: ' (зөвхөн бүхэлчилсэн утга ижил)' }),
+        entry.tieHidden && el('span', { class: 'tie-mark', title: 'Зөвхөн бүхэлчилсэн утга ижил; бодит утга зөрүүтэй', 'aria-hidden': 'true', text: '≈' })),
+      showReal && el('td', { class: `num num--strong ${signClass(o.realReturn)}`.trim(), text: signArrow(o.realReturn) + entry.displayRealReturn }),
+      onCompare && el('td', { class: 'cmp-cell' }, el('button', {
+        type: 'button', class: 'cmp-toggle', 'aria-pressed': compareIds.includes(entry.bank.id) ? 'true' : 'false',
+        'aria-label': `${entry.bank.name}: ${compareIds.includes(entry.bank.id) ? 'харьцуулалтаас хасах' : 'харьцуулалтад нэмэх'}`,
+        title: compareIds.includes(entry.bank.id) ? 'Харьцуулалтаас хасах' : 'Харьцуулалтад нэмэх',
+        onclick: (e) => { e.stopPropagation(); onCompare(entry.bank.id); },
+      }, compareIds.includes(entry.bank.id) ? '✓' : '+')));
   });
 
   const taxHead = `Суутгах татвар (${Math.round(TAX_RATE * 100)}%)`;
   const legend = MARKS.filter((m) => usedMarks.has(m.key));
   container.replaceChildren(
     el('div', { class: 'table-wrap table-wrap--ranking' },
-      el('table', { class: 'rank-table' },
+      el('table', { class: `rank-table${showReal ? ' rank-table--real' : ''}` },
         el('caption', { class: 'sr-only', text: 'Бүх банкны татварын дараах цэвэр өгөөжийн эрэмбэ' }),
-        el('colgroup', {}, ['c-rank', 'c-bank', 'c-rate', 'c-money', 'c-money', 'c-money', 'c-money', 'c-real'].map((c) => el('col', { class: c }))),
+        el('colgroup', {}, ['c-rank', 'c-bank', 'c-rate', 'c-money', 'c-money', 'c-money', 'c-money', 'c-real', showReal && 'c-real', onCompare && 'c-cmp'].filter(Boolean).map((c) => el('col', { class: c }))),
         el('thead', {}, el('tr', {},
-          ['№', 'Банкны нэр', 'Жилийн хүү', 'Хүүгийн нийт орлого', taxHead, 'Цэвэр хүүгийн орлого', 'Эцэст авах мөнгө', 'Цэвэр өгөөж']
-            .map((h, i) => el('th', {
+          ['№', 'Банкны нэр', 'Жилийн хүү', 'Хүүгийн нийт орлого', taxHead, 'Цэвэр хүүгийн орлого', 'Эцэст авах мөнгө', 'Цэвэр өгөөж', showReal && 'Бодит өгөөж (%)', onCompare && 'Харьцуулах']
+            .filter(Boolean).map((h, i) => el('th', {
               scope: 'col',
-              class: i >= 2 ? 'num' : '',
-              title: i === 6 ? 'Үндсэн мөнгө + цэвэр хүүгийн орлого (дахин хөрөнгө оруулалтгүй)'
+              class: h === 'Харьцуулах' ? 'cmp-cell' : i >= 2 ? 'num' : '',
+              title: h === 'Бодит өгөөж (%)' ? 'Инфляц тооцсон бодит өгөөж, хугацааны нийт. Эрэмбэд нөлөөлөхгүй.'
+                : i === 2 ? 'Банкны зарласан жилийн хүү' : i === 6 ? 'Үндсэн мөнгө + цэвэр хүүгийн орлого (дахин хөрөнгө оруулалтгүй)'
                 : i === 7 ? 'Цэвэр хүүгийн орлого ÷ үндсэн мөнгө, хугацааны нийт (10% татварын дараа)' : null,
               text: h,
             })))),
         el('tbody', {}, rows))),
+    el('p', { class: 'tc-note', text: `«Жилийн хүү» нь банкны зарласан жилийн хувь, «Цэвэр өгөөж» нь ${state.months} сарын нийт, татварын дараах хувь. Яг тэнцүү өгөөжтэй банкууд (=) ижил байр эзэлнэ.${showReal ? ' «Бодит өгөөж» эрэмбэд нөлөөлөхгүй.' : ''}` }),
     legend.length > 0 && el('ul', { class: 'mark-legend', 'aria-label': 'Тэмдэглэгээний тайлбар' },
       legend.map((m) => el('li', {}, el('span', { class: `mark mark--${m.key}`, 'aria-hidden': 'true', text: m.short }), m.legend))),
   );
@@ -529,13 +607,15 @@ export function renderRanking(slots, result, state, onSelect, { onExport } = {})
 // («≈ тааруулсан», «Жишээ тооцоо (ACT/365)», …) is in the tooltip, screen-reader text and legend.
 const MARKS = [
   { key: 'demo', short: 'DEMO', legend: 'DEMO өгөгдөл — баталгаажаагүй' },
-  { key: 'recheck', short: 'ДН', legend: 'Дахин нягтлах шаардлагатай — хүү судлаачийн нягталсан snapshot-оос өөрчлөгдсөн' },
-  { key: 'verified', short: '✓', legend: 'Судлаач нягталсан — хүүг банкны албан ёсны хуудастай гараар тулгаж, дэлгэцийн зургаар баримтжуулсан (D19)' },
+  { key: 'recheck', short: 'ДН', legend: 'Дахин нягтлах шаардлагатай — хүү судлаачийн нягталсан хувилбараас өөрчлөгдсөн' },
+  { key: 'cond', short: 'Б', legend: 'Болзолт хүү — нэмэлт шаардлага хангасан үед л олгоно' },
+  { key: 'standard', short: 'С', legend: 'Стандарт хүү — албан хуудаснаас авсан, судлаач гараар нягтлаагүй' },
+  { key: 'verified', short: '✓', legend: 'Судлаач нягталсан — хүүг банкны албан ёсны хуудастай гараар тулгаж, дэлгэцийн зургаар баримтжуулсан' },
   { key: 'evidence', short: 'ЭХ?', legend: 'Автомат файл-нотолгоо дутуу — PARTIAL эсвэл NOT VERIFIED (source_check.csv; судлаачийн нягталтаас тусдаа)' },
-  { key: 'mapped', short: '≈', legend: '≈ тааруулсан — өдрөөр зарласан хугацааг D1 хүснэгтээр сартай тааруулсан' },
+  { key: 'mapped', short: '≈', legend: '≈ тааруулсан — өдрөөр зарласан хугацааг тогтсон хүснэгтээр сартай тааруулсан' },
   { key: 'range', short: 'И', legend: 'Сарын интервал — банк хугацааны интервалд нэг хүү зарласан' },
   { key: 'bonus', short: '+%', legend: 'Дүнгийн шатлалын нэмэгдэл хүү орсон' },
-  { key: 'act', short: 'ACT', legend: 'Жишээ тооцоо (ACT/365) — банкны хүү тооцох арга тодорхойгүй' },
+  { key: 'act', short: 'ACT', legend: 'Жишээ тооцоо — банкны арга тодорхойгүй тул бодит хоногоор (ACT/365) тооцсон' },
   { key: 'payout', short: 'Ө', legend: 'Хүү олгох хэлбэр тодорхойгүй — хугацааны эцэст олгоно гэж тооцсон' },
   { key: 'stale', short: '!', legend: 'Хүүг шалгасан огноо тодорхойгүй' },
 ];
@@ -546,11 +626,13 @@ function rowMarks(entry) {
   const with_ = (key, full) => ({ ...get(key), full: full ?? get(key).legend });
   return [
     f.demo && with_('demo'),
-    f.research && entry.evidence?.researcher !== 'VERIFIED' && with_('recheck', `Дахин нягтлах шаардлагатай: ${entry.evidence?.researcherNote ?? ''}`),
+    isConditional(entry) && with_('cond', `Болзолт хүү: ${entry.conditional.requirement}`),
+    f.research && entry.evidence?.researcher === 'OFFICIAL_PAGE' && with_('standard', `Стандарт хүү: ${entry.evidence.researcherNote}`),
+    f.research && !['VERIFIED', 'OFFICIAL_PAGE'].includes(entry.evidence?.researcher) && with_('recheck', `Дахин нягтлах шаардлагатай: ${entry.evidence?.researcherNote ?? ''}`),
     f.research && entry.evidence?.researcher === 'VERIFIED' && with_('verified', `Судлаач нягталсан: ${entry.evidence.researcherNote ?? ''}`),
     // D20: the automated file evidence stays in the data-quality section; in the ranking table it is
     // shown only when the researcher's manual check does not cover the cell (never upgraded to PASS).
-    entry.evidence && entry.evidence.result !== 'PASS' && entry.evidence.researcher !== 'VERIFIED' && with_('evidence', `Автомат файл-нотолгоо: ${entry.evidence.result}`),
+    entry.evidence?.result && entry.evidence.result !== 'PASS' && entry.evidence.researcher !== 'VERIFIED' && with_('evidence', `Автомат файл-нотолгоо: ${entry.evidence.result}`),
     f.mapped && with_('mapped', `≈ тааруулсан: ${entry.sourceTerm} → ${entry.match.months} сар`),
     f.monthRange && with_('range', `Сарын интервал: ${entry.sourceTerm} → ${entry.match.months} сар`),
     f.amountBonus && with_('bonus', `Үндсэн ${formatPercent(entry.offer.baseAnnualPercent)} + дүнгийн нэмэгдэл ${formatPercent(entry.offer.bonusPercent)}`),
@@ -569,7 +651,7 @@ const GROUPS = [
   [CATEGORY.NO_PRODUCT, 'Энэ хугацаанд санал зарлаагүй'],
 ];
 
-export function renderNonRanked(container, result) {
+export function renderNonRanked(container, result, { conditions = null } = {}) {
   const head = el('div', { class: 'section__head' },
     el('h2', { id: 'nonranked-title', class: 'sr-only', text: 'Эрэмбэд ороогүй банкууд' }),
     el('span', { class: 'section__sub', text: `${result.nonRanked.length} банк · шалтгаантай` }));
@@ -582,6 +664,7 @@ export function renderNonRanked(container, result) {
         : el('ul', {}, items.map((n) => el('li', {},
           bankName(n.bank, 24, el('strong', { text: n.bank.name })),
           n.reasons.map((r) => el('span', { text: r })),
+          conditions?.banks[n.bank.id]?.recheck?.result === 'mismatch' && el('span', { class: 'is-warn-text', text: `Дахин нягтлах: ${conditions.banks[n.bank.id].recheck.text} (${observedText(conditions.banks[n.bank.id].recheck.date)}-нд тулгасан).` }),
           n.bank.official_url && el('span', {}, safeLink(n.bank.official_url, 'Албан хуудас'))))));
   });
   container.replaceChildren(head, el('div', { class: 'groups' }, groups));
@@ -640,7 +723,7 @@ export function renderMatrix(container, matrix, state, { onExport } = {}) {
   const head = el('div', { class: 'section__head' },
     el('h2', { id: 'matrix-title', text: 'Хүүгийн бүрэн хүснэгт · 1–24 сар' }),
     matrix.mode === 'demo' && badge('DEMO', 'demo'),
-    matrix.mode === 'research' && badge('Судлаач нягталсан', 'teal', 'Судлаачийн нягталсан мэдээлэл (D18, D19)'),
+    matrix.mode === 'research' && badge('Судлаач нягталсан', 'teal', 'Судлаачийн нягталсан мэдээлэл'),
     el('span', { class: 'section__sub', text: `${new Set(matrix.rows.map((r) => r.bank.id)).size} банк · ${matrix.rows.length} мөр · банкны зарласан жилийн үндсэн хүү` }),
     exportButton('CSV татах — хүүгийн бүрэн хүснэгт, 1–24 сар', onExport));
 
@@ -713,11 +796,14 @@ export function renderMethodology(container, dataset) {
   const li = (strong, text) => el('li', {}, el('strong', { text: strong }), ` ${text}`);
   container.replaceChildren(
     el('h2', { id: 'methodology-title', text: 'Аргачлал, таамаглал, эх сурвалж' }),
+    el('p', { class: 'tc-note', text: 'Судалгааны төсөл: «Банкны хадгаламжийн өгөөжийн дашбоард».' }),
     el('div', { class: 'method-grid' },
       el('div', {},
         el('h3', { text: 'Тооцоо' }),
         el('ul', { class: 'method-list' },
           li('Энгийн хүү:', 'хүүг үндсэн дүнд тооцно, нийлмэл болгохгүй. Сар бүр олгосон хүүг дахин хадгаламжид оруулахгүй.'),
+          li('Эрэмбэ:', 'татварын дараах цэвэр өгөөжөөр (цэвэр хүү ÷ үндсэн мөнгө). Яг тэнцүү утгатай банкууд ижил байр эзэлнэ. Эрэмбэ нь банкны найдвартай байдал, эрсдэлийг үнэлэхгүй.'),
+          li('Болзолт хүү:', 'нэмэлт шаардлагатай хүүг «болзолт» гэж тэмдэглэнэ. Шаардлага хангахгүй гэж сонговол зөвхөн албан хуудсанд зарласан стандарт хүүг ашиглана, таамаглаж хасахгүй.'),
           li('Хүү тооцох арга:', 'банкны албан ёсоор зарласан аргыг ашиглана. Тодорхойгүй бол ACT/365-аар «Жишээ тооцоо» гэж шошголно — банкны тооцоолсон төлбөр биш.'),
           li('Татвар:', dataset.tax?.legal_basis
             ? `${dataset.tax.rate_percent}% — ${dataset.tax.legal_basis}. Хүүгийн нийт дүнд ногдуулж, банк суутгана. Үндсэн дүнд татвар ногдохгүй.`
@@ -729,15 +815,15 @@ export function renderMethodology(container, dataset) {
       el('div', {},
         el('h3', { text: 'Инфляци ба бүхэлчлэл' }),
         el('ul', { class: 'method-list' },
-          li('Инфляци:', 'жилийн тогтмол сценари. Сараар зарласан хугацаанд T = сар/12, өдрөөр зарласан хугацаанд T = өдөр/365. Мөнгөн урсгал бүрийг өөрийн огноогоор тохируулна.'),
-          li('Сценари:', 'түүхэн ажиглалт эсвэл гараар оруулсан утга — ирээдүйн таамаглал биш. Сөрөг утга нь дефляци.'),
+          li('Инфляци:', 'жилийн тогтмол түвшин гэж үзнэ. Сараар зарласан хугацаанд T = сар/12, өдрөөр зарласан хугацаанд T = өдөр/365. Мөнгөн урсгал бүрийг өөрийн огноогоор тохируулна.'),
+          li('Тооцооллын хувилбар:', 'түүхэн ажиглалт эсвэл гараар оруулсан утга — ирээдүйн таамаглал биш. Сөрөг утга нь дефляци.'),
           li('Бүхэлчлэл:', 'дотоод тооцоо бүрэн нарийвчлалтай; зөвхөн дэлгэцэнд бүхэл төгрөг рүү (0.5 → дээш) бүхэлчилнэ. Бүхэлчилсэн дүнгүүд ±1 ₮ зөрж болно.'),
-          li('Шалгасан огноо:', 'хүүг банкны хуудастай хамгийн сүүлд тулгасан огноог харуулна. Хүү түүнээс хойш өөрчлөгдсөн байж болно.'))),
+          li('Шалгасан огноо:', 'хүүг банкны хуудастай судлаач хамгийн сүүлд тулгасан огноо, Улаанбаатарын цагаар. Хүү түүнээс хойш өөрчлөгдсөн байж болно.'))),
       el('div', {},
         el('h3', { text: 'Эх сурвалж' }),
         el('ul', { class: 'method-list' },
           dataset.banks.filter((b) => b.official_url).map((b) => el('li', {}, safeLink(b.official_url, b.name))),
-          dataset.research && el('li', {}, safeLink(dataset.research.source === 'live' ? dataset.research.url : 'https://docs.google.com/', 'Google Sheets — судалгааны хүснэгт (clean)'), dataset.research.source === 'live' ? '' : ' (одоо локал нөөц файлаар)'),
+          dataset.research && el('li', {}, safeLink(dataset.research.source === 'live' ? dataset.research.url : 'https://docs.google.com/', 'Судалгааны өгөгдлийн хүснэгт (Google Sheets)'), dataset.research.source === 'live' ? '' : ' (одоо нөөц файлаар)'),
           el('li', {}, safeLink('https://www.mongolbank.mn/mn/p/1463', 'Монголбанк — банкуудын жагсаалт')),
           el('li', {}, safeLink(dataset.inflation?.source_url || 'https://www.1212.mn/', 'ҮСХ — албан CPI')),
           el('li', {}, safeLink(dataset.tax?.source_url || 'https://legalinfo.mn/', 'Хувь хүний орлогын албан татварын тухай хууль'))))),
@@ -755,8 +841,8 @@ export function renderFooterMeta(container, dataset) {
   const snapshot = parseObservedDate(dataset.snapshot_at);
   const research = dataset.research;
   const source = research?.source === 'live'
-    ? safeLink(research.url, 'Google Sheets — судалгааны хүснэгт (clean)')
-    : el('span', { text: research ? 'Локал нөөц файл data/clean/rates_clean.csv (fallback)' : 'data/deposits.json' });
+    ? safeLink(research.url, 'Судалгааны хүснэгт (Google Sheets)')
+    : el('span', { text: research ? 'Нөөц файл data/clean/rates_clean.csv (fallback)' : 'data/deposits.json' });
   const methodLink = el('a', {
     href: '#methodology-acc',
     onclick: () => { const acc = document.getElementById('methodology-acc'); if (acc) acc.open = true; },
@@ -875,4 +961,38 @@ export function renderQuality(container, q) {
         el('strong', { text: ` ${c.bankId}.${c.term}` }),
         el('span', { text: ` ${c.value == null ? 'хоосон' : formatPercent(c.value)} — ${c.note}` }))))),
   );
+}
+
+// ---------------------------------------------------------------- insight (D25)
+
+const INSIGHT_ICON = { positive: '▲', negative: '▼', zero: '=', neutral: 'i' };
+
+export function renderInsight(container, insight) {
+  container.hidden = !insight;
+  if (!insight) { container.replaceChildren(); return; }
+  container.className = `panel insight insight--${insight.tone}`;
+  container.replaceChildren(
+    el('span', { class: 'insight__icon', 'aria-hidden': 'true', text: INSIGHT_ICON[insight.tone] }),
+    el('div', {}, el('h2', { id: 'insight-title', class: 'insight__title', text: insight.title }),
+      insight.lines.map((t) => el('p', { text: t }))));
+}
+
+// ---------------------------------------------------------------- conditional-rate questions (D24)
+
+const CHOICE_TEXT = [['yes', 'Тийм'], ['no', 'Үгүй'], ['unknown', 'Мэдэхгүй']];
+
+/** One radio group per conditional product of the chosen term; answers are kept in app state. */
+export function renderConditionQuestions(container, questions, choices, onChange) {
+  container.hidden = questions.length === 0;
+  const key = JSON.stringify(questions.map((q) => [q.id, q.conditionalPercent, q.standardPercent]));
+  if (container.dataset.key === key) return; // keep focus while the user is answering
+  container.dataset.key = key;
+  container.replaceChildren(
+    el('h3', { class: 'field__label', text: 'Болзолт хүүгийн шаардлага' }),
+    ...questions.map((q) => el('fieldset', { class: 'choice' },
+      el('legend', {}, el('strong', { text: q.bank.name }), ` — ${q.question}`),
+      el('div', { class: 'choice__row' }, CHOICE_TEXT.map(([value, label]) => el('label', { class: 'choice__item' },
+        el('input', { type: 'radio', name: `cond-${q.id}`, value, checked: (choices[q.id] ?? 'unknown') === value, onchange: () => onChange(q.id, value) }),
+        el('span', { text: label })))),
+      el('p', { class: 'field__hint', text: `Тийм бол ${formatPercent(q.conditionalPercent)}, үгүй бол ${q.standardPercent == null ? 'стандарт хүү баталгаажаагүй тул эрэмбэд орохгүй' : formatPercent(q.standardPercent)}.` }))));
 }

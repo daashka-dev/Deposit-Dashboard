@@ -143,6 +143,7 @@ export function buildResearchDataset(catalog, sheets) {
       source: sheets.source,
       url: sheets.url,
       error: sheets.error,
+      loadedAt: sheets.loadedAt ?? null, // time of the download, not of the rate check
       terms: [...SHEETS_TERMS],
       links,
       unknownBanks: sheets.records.map((r) => r.bank_id).filter((id) => !catalogIds.has(id)),

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Банкны хадгаламжийн өгөөжийн дашбоард</title>
-  <meta name="description" content="Монголын арилжааны банкуудын хугацаатай хадгаламжийг татварын дараах цэвэр өгөөжөөр харьцуулах самбар.">
+  <title>Хадгаламжийн хүү харьцуулах</title>
+  <meta name="description" content="Монголын банкуудын хадгаламжийн хүү, татварын дараах орлого болон бодит өгөөжийг нэг дор харьцуулаарай.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/styles.css">
   <!-- Chart.js 4.4.1, vendored locally (D12, no CDN); see vendor/README.md -->
@@ -25,8 +25,8 @@
           <path d="M2 29.5h28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
         </svg>
         <div class="site-header__title">
-          <h1>Банкны хадгаламжийн өгөөжийн дашбоард</h1>
-          <p class="muted">Монголын арилжааны банкуудын хугацаатай хадгаламжийг татварын дараах цэвэр өгөөжөөр харьцуулна.</p>
+          <h1>Хадгаламжийн хүү харьцуулах</h1>
+          <p class="muted">Монголын банкуудын хадгаламжийн хүү, татварын дараах орлого болон бодит өгөөжийг нэг дор харьцуулаарай.</p>
         </div>
       </div>
       <div class="header-pill">
@@ -85,9 +85,13 @@
               <p id="inflation-hint" class="field__hint" hidden></p>
               <p id="inflation-error" class="field__error" role="alert" hidden></p>
               <p id="inflation-note" class="field__hint"></p>
-              <p class="field__hint">Инфляц нь зөвхөн сонгосон банкны бодит үзүүлэлтэд нөлөөлнө; эрэмбэ, график, цэвэр өгөөж өөрчлөгдөхгүй.</p>
+              <div class="presets" id="inflation-presets" role="group" aria-label="Инфляцын жишээ хувилбар"></div>
+              <p class="field__hint">Товчлуурын хувь нь жишээ хувилбар бөгөөд одоогийн албан ёсны инфляц гэсэн үг биш.</p>
+              <p class="field__hint">Инфляц нь татварын дараах үндсэн эрэмбийг өөрчлөхгүй. Харин бодит өгөөжийн үзүүлэлт болон инфляцын харьцуулалтыг шинэчилнэ.</p>
             </div>
           </section>
+
+          <section class="field conditions-input" id="condition-questions" aria-label="Болзолт хүүгийн шаардлага" hidden></section>
 
           <section class="tax-info">
             <div class="tax-info__row">
@@ -123,7 +127,8 @@
           <ul class="about-list">
             <li>Хүүгийн орлогоос 10%-ийн татвар суутгана; үндсэн мөнгөнд татвар ногдохгүй.</li>
             <li>Банкуудыг татварын дараах цэвэр өгөөжөөр (цэвэр хүүгийн орлого ÷ үндсэн мөнгө) эрэмбэлнэ.</li>
-            <li>Инфляцыг сонголтоор тооцно; эрэмбэд нөлөөлөхгүй.</li>
+            <li>Инфляц нь эрэмбийг өөрчлөхгүй, зөвхөн бодит өгөөжийг тооцоход хэрэглэнэ.</li>
+            <li>Эрэмбэ нь банкны найдвартай байдлыг үнэлэхгүй.</li>
             <li>Хүү, хугацаа, нөхцөлийг банкуудын албан ёсны эх сурвалжаас авна.</li>
             <li>Баталгаажаагүй эсвэл шаардлага хангаагүй банкийг эрэмбэд оруулахгүй.</li>
           </ul>
@@ -137,6 +142,8 @@
           <h2 id="featured-title" class="panel__title">Сонгосон банк</h2>
           <div class="empty-state" role="status"><strong>Ачаалж байна…</strong>Өгөгдлийг уншиж байна.</div>
         </section>
+
+        <section class="panel insight" id="insight" aria-labelledby="insight-title" aria-live="polite" hidden></section>
 
         <div class="charts">
           <section class="panel section" aria-labelledby="bars-title" id="bars-section">
@@ -168,8 +175,9 @@
                 <canvas id="growth-chart" role="img" aria-label="Хадгаламжийн өсөлтийн график"></canvas>
               </div>
             </figure>
+            <p class="chart-caption chart-caption--wrap" id="growth-caption"></p>
             <details class="advanced advanced--compact">
-              <summary>ⓘ Завсрын цэгүүд нь загварчилсан хуримтлал · тайлбар ба өгөгдөл</summary>
+              <summary>Тайлбар ба өгөгдлийн хүснэгт</summary>
               <div class="advanced__body">
                 <ul id="growth-notes" class="notes"></ul>
                 <div class="table-wrap table-wrap--mini" id="growth-table" tabindex="0" role="region" aria-label="Хадгаламжийн өсөлтийн өгөгдөл"></div>
@@ -177,6 +185,10 @@
             </details>
           </section>
         </div>
+
+        <section class="panel section compare" id="compare-section" aria-labelledby="compare-title">
+          <h2 id="compare-title">Банк хоорондын харьцуулалт</h2>
+        </section>
 
         <section class="panel section ranking" aria-labelledby="ranking-title" id="ranking-section">
           <div id="ranking-head"><div class="section__head"><h2 id="ranking-title">Бүх банкны цэвэр өгөөжийн эрэмбэ</h2></div></div>
@@ -196,8 +208,9 @@
           <div class="section__head"><h2 id="term-compare-title">Хадгаламжийн хугацааны нэгдсэн харьцуулалт</h2></div>
           <div class="empty-state" role="status"><strong>Ачаалж байна…</strong>Өгөгдлийг уншиж байна.</div>
         </div>
-        <div id="real-summary" class="real-summary" hidden></div>
       </section>
+
+      <section id="real-summary" class="panel real-summary" aria-label="Инфляц тооцсон бодит өгөөжийн харьцуулалт" hidden></section>
 
       <details class="panel acc" id="methodology-acc">
         <summary class="acc__summary"><span class="acc__title">Аргачлал ба эх сурвалж</span><span class="acc__hint">тооцооны дүрэм, хууль эрх зүй, албан холбоосууд</span></summary>
@@ -206,7 +219,7 @@
     </div>
 
     <footer class="site-footer" id="site-footer">
-      <p class="site-footer__disclaimer"><strong>Сургалтын зорилгоор хийсэн, санхүүгийн зөвлөгөө биш.</strong> Бодит нөхцөлийг банкнаас шууд лавлана уу.</p>
+      <p class="site-footer__disclaimer"><strong>Сургалтын зорилгоор хийсэн, санхүүгийн зөвлөгөө биш.</strong> Хадгаламж нээхээсээ өмнө нөхцөлийг банкнаас шууд лавлана уу.</p>
       <p class="site-footer__meta" id="site-footer-meta"></p>
     </footer>
   </div>

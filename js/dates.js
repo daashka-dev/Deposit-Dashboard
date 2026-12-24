@@ -1,6 +1,8 @@
 // Calendar-date helpers. Dates are UTC-midnight Date objects so that day
 // arithmetic is never affected by time zones or daylight saving.
 
+import { TIME_ZONE } from './config.js';
+
 const DAY_MS = 86_400_000;
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -12,6 +14,20 @@ export function makeDate(year, month, day) {
 /** Today's date in the browser's local calendar, as YYYY-MM-DD. */
 export function todayISO(now = new Date()) {
   return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+/** Calendar date in Mongolia (D23), whatever the time zone of the visitor's device. */
+export function ulaanbaatarISO(now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** «2026.12.23 20:15» in Mongolian time. */
+export function formatDateTimeUB(now = new Date()) {
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+  return `${ulaanbaatarISO(now).replaceAll('-', '.')} ${time}`;
 }
 
 /** Strict YYYY-MM-DD parser; returns null for anything that is not a real date. */

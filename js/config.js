@@ -17,6 +17,12 @@ export const INFLATION_SLIDER = Object.freeze({ min: -5, max: 25, step: 0.1 });
 
 // D11 — data observed more than this many days ago is flagged.
 export const FRESHNESS_DAYS = 30;
+// D23 — on-screen freshness levels: 0–7 days, 8–30 days, older.
+export const FRESHNESS_LEVELS = Object.freeze({ freshMaxDays: 7, recheckMaxDays: 30 });
+export const TIME_ZONE = 'Asia/Ulaanbaatar';
+
+// Inflation scenario shortcuts in percent (examples, not current official figures).
+export const INFLATION_PRESETS = Object.freeze([0, 8, 12.9, 13.4, 15]);
 
 // D7 — project inflation-year basis for day-based terms.
 export const INFLATION_YEAR_DAYS = 365;
@@ -47,4 +53,6 @@ export const SHEETS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1v
 export const FALLBACK_CSV_URL = 'data/clean/rates_clean.csv';
 // Per-cell source evidence written by src/clean_rates.py (optional; missing → NOT VERIFIED).
 export const SOURCE_CHECK_URL = 'data/clean/source_check.csv';
+// D24 — conditions read from the official bank pages (optional; missing → «баталгаажаагүй»).
+export const CONDITIONS_URL = 'data/product_conditions.json';
 export const DEMO_DATA_URL = 'data/deposits.demo.json';

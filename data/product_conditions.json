@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-12-23",
+  "method": "Банкны албан ёсны вэб хуудсыг 2026-12-23-нд автомат хөтчөөр уншиж, хүснэгтийн хүүтэй тулгасан. Энэ нь судлаачийн гар нягталгаа (source_check.csv) биш бөгөөд хүүг шалгасан огноог өөрчлөхгүй. Хуудсанд бичигдээгүй талбарыг оруулаагүй (= баталгаажаагүй).",
+  "insurance": {
+    "limit_mnt": 20000000,
+    "text": "Нэг хадгаламж эзэмшигчийн нэг банкин дахь төгрөг, валютын нийт хадгаламжийг хүүгийн хамт 20 сая ₮ хүртэл нөхөн төлнө. Хуульд заасан зарим данс, этгээд хамаарахгүй.",
+    "legal_basis": "Банкин дахь мөнгөн хадгаламжийн даатгалын тухай хууль, 7, 8.1, 9.1",
+    "source_url": "https://legalinfo.mn/mn/detail/9022",
+    "verified_at": "2026-12-23"
+  },
+  "banks": {
+    "khan": {
+      "product_name": "Онлайн хугацаатай хадгаламж",
+      "source_url": "https://www.khanbank.com/personal/product/detail/personal-online-term-deposit/",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 20000,
+      "early_withdrawal": { "status": "yes", "text": "Гэрээ цуцалбал жилийн 2.40% хүү олгоно" },
+      "additional_deposit": { "status": "yes", "text": "Боломжтой — хүссэн үедээ орлого хийнэ" },
+      "open_online": { "status": "yes", "text": "Боломжтой — интернэт банк, Khan Bank аппликэйшн" },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "tdb": {
+      "product_name": "Хугацаатай хадгаламж (онлайн банкаар)",
+      "source_url": "https://www.tdbm.mn/mn/retail/savings/hugatsaatai/hugatsaatai-hadgalamj",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "payout": "at_maturity",
+      "early_withdrawal": { "status": "yes", "text": "Хугацаанаас өмнө цуцалбал жилийн 2.40% хүүгээр тооцно" },
+      "open_online": { "status": "yes", "text": "Боломжтой — онлайн банк" },
+      "open_branch": { "status": "yes", "text": "Боломжтой — салбарын хүү онлайнаас 0.10 нэгж хувиар бага" },
+      "bonus": { "status": "yes", "text": "Банкны зөвшөөрлөөр 3.0% хүртэл (УБ 50 сая ₮, орон нутаг 20 сая ₮-өөс дээш). Тооцоонд ороогүй." },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "golomt": {
+      "product_name": "Дижитал хугацаатай хадгаламж",
+      "source_url": "https://www.golomtbank.com/retail/savings/37042",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "early_withdrawal": { "status": "yes", "text": "Гэрээ цуцалбал жилийн 2.40% хүүгээр тооцно" },
+      "open_online": { "status": "yes", "text": "Боломжтой — дижитал суваг" },
+      "bonus": { "status": "yes", "text": "Банкны зөвшөөрлөөр 4.1% хүртэл. Тооцоонд ороогүй." },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "xac": {
+      "product_name": "Хугацаатай хадгаламж",
+      "source_url": "https://xacbank.mn/savings/hugatsaatai-hadgalamj",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 20000,
+      "early_withdrawal": { "status": "yes", "text": "Жилийн 2.40% хүү; гэрээ цуцлах хураамж 3,000 ₮" },
+      "additional_deposit": { "status": "yes", "text": "Боломжтой — хүссэн үедээ орлого хийнэ" },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "state": {
+      "product_name": "Иргэдийн хугацаатай хадгаламж",
+      "source_url": "https://www.statebank.mn/personal/product/10011",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "early_withdrawal": { "status": "yes", "text": "Хугацаанаас өмнө цуцалбал жилийн 2.40% хүү" },
+      "bonus": { "status": "yes", "text": "Банкны зөвшөөрлөөр 4% хүртэл (УБ 100 сая ₮, орон нутаг 50 сая ₮-өөс дээш). Тооцоонд ороогүй." },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "capitron": {
+      "product_name": "Онлайн хадгаламж (энгийн хугацаатай)",
+      "source_url": "https://www.capitronbank.mn/d/%d0%be%d0%bd%d0%bb%d0%b0%d0%b9%d0%bd-%d1%85%d0%b0%d0%b4%d0%b3%d0%b0%d0%bb%d0%b0%d0%bc%d0%b6?lang=&type=",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "payout": "at_maturity",
+      "early_withdrawal": { "status": "yes", "text": "Гэрээ цуцалбал жилийн 2.50% хүү" },
+      "additional_deposit": { "status": "yes", "text": "Боломжтой — хүссэн үедээ орлого хийнэ" },
+      "open_online": { "status": "yes", "text": "Боломжтой — дижитал банк (эрхийг салбарт нээлгэнэ)" },
+      "open_branch": { "status": "yes", "text": "Боломжтой — гэхдээ онлайны +1% хүү олгохгүй" },
+      "bonus": { "status": "yes", "text": "Дижитал банкаар нээвэл салбарын хүүнээс 1.00 нэгж хувь өндөр" },
+      "conditional": {
+        "id": "capitron-online",
+        "question": "Дижитал банкаар (онлайнаар) нээх үү?",
+        "requirement": "хадгаламжаа Капитрон банкны дижитал банкаар (онлайнаар) нээх",
+        "rates": { "m3": 10.8, "m6": 11.5, "m12": 14.2, "m24": 14.6 },
+        "standard": { "m3": 9.8, "m6": 10.5, "m12": 13.2, "m24": 13.6 },
+        "standard_label": "салбараар нээх энгийн хугацаатай хадгаламж",
+        "standard_source_url": "https://www.capitronbank.mn/d/%d1%8d%d0%bd%d0%b3%d0%b8%d0%b9%d0%bd-%d1%85%d1%83%d0%b3%d0%b0%d1%86%d0%b0%d0%b0%d1%82%d0%b0%d0%b9-%d1%85%d0%b0%d0%b4%d0%b3%d0%b0%d0%bb%d0%b0%d0%bc%d0%b6",
+        "standard_checked": "2026-12-23"
+      },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "bogd": {
+      "product_name": "Онлайн хадгаламж",
+      "source_url": "https://www.bogdbank.com/product/detail/29",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 0,
+      "early_withdrawal": { "status": "yes", "text": "Хугацаанаас өмнө цуцалбал жилийн 2.40% хүү" },
+      "open_online": { "status": "yes", "text": "Боломжтой — интернэт банк, Bogd mobile аппликэйшн" },
+      "recheck": { "result": "mismatch", "date": "2026-12-23", "terms": ["m12"], "text": "12 сарын хүү албан хуудсанд 14.20%, өгөгдлийн хүснэгтэд 13.00% байна" }
+    },
+    "arig": {
+      "source_url": "https://www.arigbank.mn/mn/product/19/44?subId=43",
+      "verified_at": "2026-11-11",
+      "min_principal_mnt": 10000,
+      "early_withdrawal": { "status": "yes", "text": "Нөхцөлийн хүснэгтэд 2.50%, түгээмэл асуултад 4% гэж зөрүүтэй бичсэн — банкнаас лавлана уу" },
+      "recheck": { "result": "unreachable", "date": "2026-12-23", "text": "албан хуудас бүрэн ачаалагдаагүй" }
+    },
+    "mbank": {
+      "product_name": "Хугацаатай хадгаламж",
+      "source_url": "https://www.m-bank.mn/retail/savings",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "early_withdrawal": { "status": "yes", "text": "Жилийн 2.40% хүү; хугацаанаас өмнө хаах хураамж 1,000 ₮" },
+      "additional_deposit": { "status": "yes", "text": "Боломжтой — аппликэйшнээс" },
+      "open_online": { "status": "yes", "text": "Боломжтой — М банк аппликэйшн" },
+      "bonus": { "status": "yes", "text": "20 сая ₮-өөс +0.15%, 50 сая ₮-өөс +0.30%, 100 сая ₮-өөс +0.50%; харилцагчийн түвшнээс нэмэлт хүүтэй. Тооцоонд ороогүй." },
+      "conditional": {
+        "id": "mbank-extra-day",
+        "question": "Хугацаагаа 1 хоногоор уртасгах уу?",
+        "requirement": "М банкинд хугацаагаа бүтэн сараас 1 хоногоор урт (жишээ нь 6 сар 1 хоног) сонгох",
+        "rates": { "m3": 9.5, "m6": 10.7, "m24": 13 },
+        "standard": { "m3": 9, "m6": 10.3, "m24": 12.7 },
+        "standard_label": "яг бүтэн сарын хугацаа",
+        "standard_source_url": "https://www.m-bank.mn/retail/savings",
+        "standard_checked": "2026-12-23"
+      },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "transbank": {
+      "source_url": "https://transbank.mn/citizens/deposit-account-services/term-deposit/term-deposit-savings-citizen",
+      "verified_at": "2026-12-23",
+      "min_principal_mnt": 10000,
+      "early_withdrawal": { "status": "yes", "text": "Хугацаанаас өмнө цуцалбал жилийн 2.40% хүү" },
+      "additional_deposit": { "status": "yes", "text": "Боломжтой — хүссэн үедээ орлого нэмнэ" },
+      "recheck": { "result": "match", "date": "2026-12-23" }
+    },
+    "chinggis": {
+      "source_url": "https://www.ckbank.mn/product/11",
+      "verified_at": "2026-11-11",
+      "min_principal_mnt": 1000000,
+      "recheck": { "result": "unreachable", "date": "2026-12-23", "text": "сайтын аюулгүй байдлын сертификатын хугацаа дууссан" }
+    },
+    "nibank": {
+      "source_url": "https://www.nibank.mn/mn/retailsaving",
+      "verified_at": "2026-11-11",
+      "min_principal_mnt": 20000,
+      "recheck": { "result": "unreachable", "date": "2026-12-23", "text": "сайт хариу өгөөгүй" }
+    }
+  }
+}
